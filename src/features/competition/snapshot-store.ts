@@ -28,14 +28,12 @@ async function rebuild(seasonId: number) {
   const payload = buildSnapshot(data, initial.through);
   const current = await state(seasonId, false);
   if (current.fingerprint !== initial.fingerprint || current.ready) return;
-  const { error } = await admin
-    .from("completed_standings")
-    .upsert({
-      season_id: seasonId,
-      fingerprint: initial.fingerprint,
-      payload,
-      built_at: new Date().toISOString(),
-    });
+  const { error } = await admin.from("completed_standings").upsert({
+    season_id: seasonId,
+    fingerprint: initial.fingerprint,
+    payload,
+    built_at: new Date().toISOString(),
+  });
   if (error) throw error;
 }
 
