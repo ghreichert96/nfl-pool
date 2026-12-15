@@ -1,7 +1,7 @@
 import { scoreSdContest, type SdContest } from "./sd-contests";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { allRows } from "@/lib/supabase/all-rows";
+import { allRows, picksBySubmission } from "@/lib/supabase/all-rows";
 
 import {
   calculateStandings,
@@ -136,17 +136,15 @@ export async function loadCompetition(
     if (!latest.has(key)) latest.set(key, submission);
   }
   const latestIds = [...latest.values()].map((submission) => submission.id);
-  const { data: pickRows } = latestIds.length
-    ? await allRows(() =>
-        supabase
-          .from("picks")
-          .select(
-            "id, submission_id, game_id, kind, team, total_direction, is_best_bet, sd_contest_id",
-          )
-          .in("submission_id", latestIds)
-          .order("id"),
+  const { data: pickRows } = await picksBySubmission(latestIds, (batch) =>
+    supabase
+      .from("picks")
+      .select(
+        "id, submission_id, game_id, kind, team, total_direction, is_best_bet, sd_contest_id",
       )
-    : { data: [] };
+      .in("submission_id", batch)
+      .order("id"),
+  );
   const weekMap = new Map((weeks ?? []).map((week) => [week.id, week]));
   const games: ScoringGame[] = (gameRows ?? []).map((row) => {
     const line = Array.isArray(row.pool_lines)

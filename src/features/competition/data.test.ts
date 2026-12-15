@@ -170,9 +170,14 @@ describe("loadCompetition season history", () => {
     expect(late.financials.get(1)?.main).toBe(0);
   });
   it("does not publish partial standings when a pick page fails", async () => {
-    await expect(
-      loadCompetition(clientFor(seasonFixture(), true), 1),
-    ).rejects.toThrow("Pick page failed");
+    // Force a second page even within a single submission batch.
+    const fixture = seasonFixture();
+    fixture.picks.push(
+      ...fixture.picks.map((pick) => ({ ...pick, id: pick.id + 10000000 })),
+    );
+    await expect(loadCompetition(clientFor(fixture, true), 1)).rejects.toThrow(
+      "Pick page failed",
+    );
   });
 });
 

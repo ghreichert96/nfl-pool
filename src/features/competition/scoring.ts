@@ -116,8 +116,15 @@ export function calculateStandings(
     finalWeeks.set(game.weekId, weekGames);
   }
 
+  const byEntry = new Map<number, ScoringPick[]>();
+  for (const pick of picks) {
+    if (!gameMap.has(pick.gameId)) continue;
+    const group = byEntry.get(pick.entryId) ?? [];
+    group.push(pick);
+    byEntry.set(pick.entryId, group);
+  }
   const standings: EntryStanding[] = entryIds.map((entryId) => {
-    const entryPicks = picks.filter((pick) => pick.entryId === entryId);
+    const entryPicks = byEntry.get(entryId) ?? [];
     let wins = 0,
       losses = 0,
       ties = 0,
@@ -171,7 +178,7 @@ export function calculateStandings(
   const standingMap = new Map(
     standings.map((standing) => [standing.entryId, standing]),
   );
-  for (const [, weekGames] of [...finalWeeks].sort(
+  for (const [weekId, weekGames] of [...finalWeeks].sort(
     (a, b) => a[1][0].weekNumber - b[1][0].weekNumber,
   )) {
     if (!weekGames.length || weekGames.some((game) => game.status !== "final"))
@@ -179,11 +186,10 @@ export function calculateStandings(
     const active = standings.filter((standing) => !standing.eliminated);
     const deltas = new Map<number, number>();
     for (const standing of active) {
-      const sdPick = picks.find(
+      const sdPick = byEntry.get(standing.entryId)?.find(
         (pick) =>
-          pick.entryId === standing.entryId &&
           pick.kind === "sudden_death" &&
-          weekGames.some((game) => game.id === pick.gameId),
+          gameMap.get(pick.gameId)?.weekId === weekId,
       );
       const game = sdPick ? gameMap.get(sdPick.gameId) : undefined;
       deltas.set(
