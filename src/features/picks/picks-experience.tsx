@@ -1538,6 +1538,8 @@ export function PicksExperience({
       ? serializePicks(eligiblePicks(initialSubmittedPicks))
       : null,
   );
+  const flushDraft = useRef<(() => void) | null>(null);
+  const lastDraft = useRef(draftPicks);
   const [draftReady, setDraftReady] = useState(Boolean(draftTarget));
   const [statusKey, setStatusKey] = useState<"lines" | "picks" | null>(null);
   const statusKeyRef = useRef<HTMLSpanElement>(null);
@@ -1580,7 +1582,11 @@ export function PicksExperience({
       return;
     }
 
-    const timer = window.setTimeout(async () => {
+    // Switching weeks must not write an untouched draft or discard a pending edit.
+    if (lastDraft.current === draftPicks) return;
+    const save = async () => {
+      flushDraft.current = null;
+      lastDraft.current = draftPicks;
       const { error } = await createClient()
         .from("weekly_drafts")
         .upsert(
@@ -1593,10 +1599,17 @@ export function PicksExperience({
           { onConflict: "entry_id,week_id" },
         );
       if (error) console.error("Draft save failed", error.message);
-    }, 500);
-
-    return () => window.clearTimeout(timer);
-  }, [draftReady, draftTarget, persistDraft, picks]);
+    };
+    const timer = window.setTimeout(save, 500);
+    flushDraft.current = () => {
+      window.clearTimeout(timer);
+      void save();
+    };
+    return () => {
+      window.clearTimeout(timer);
+      flushDraft.current = null;
+    };
+  }, [draftReady, draftTarget, persistDraft, picks, draftPicks]);
 
   const submittedPicks = useMemo(
     () => (submittedDraft ? (JSON.parse(submittedDraft) as Picks) : null),
@@ -1725,7 +1738,14 @@ export function PicksExperience({
               <UpdateStatus freshness={scoreFreshness} />
             </span>
           }
-          action={<WeekSelector weeks={weeks} selected={weekNumber} />}
+          action={
+            <WeekSelector
+              clientNavigation
+              beforeChange={() => flushDraft.current?.()}
+              weeks={weeks}
+              selected={weekNumber}
+            />
+          }
         />
         <section
           className="mt-1.5 space-y-2"

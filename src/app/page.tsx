@@ -107,7 +107,7 @@ export default async function Home({
     { data: teams },
     { data: draft },
     { data: comment },
-    { data: latestSubmission },
+    { data: latestSubmission, error: submissionError },
     sdEligibility,
   ] = await Promise.all([
     supabase
@@ -132,7 +132,9 @@ export default async function Home({
       .maybeSingle(),
     supabase
       .from("weekly_submissions")
-      .select("id, revision")
+      .select(
+        "id, revision, picks(game_id, kind, team, total_direction, is_best_bet)",
+      )
       .eq("entry_id", entry.id)
       .eq("week_id", week.id)
       .order("revision", { ascending: false })
@@ -141,12 +143,8 @@ export default async function Home({
     loadSdEligibility(supabase, entry.id, week.id),
   ]);
   const suddenDeathEliminated = sdEligibility.unavailable;
-  const { data: submittedRows } = latestSubmission
-    ? await supabase
-        .from("picks")
-        .select("game_id, kind, team, total_direction, is_best_bet")
-        .eq("submission_id", latestSubmission.id)
-    : { data: [] };
+  if (submissionError) throw submissionError;
+  const submittedRows = latestSubmission?.picks ?? [];
   const teamNames = new Map(
     (teams ?? []).map((team) => [team.abbreviation, team.name]),
   );

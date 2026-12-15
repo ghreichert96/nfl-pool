@@ -13,6 +13,7 @@ import { canShowMatchupPicks } from "@/features/picks/matchup-picks";
 import { PageShell } from "@/components/page-shell";
 import { WeekSelector } from "@/components/week-selector";
 import { TableTeam } from "@/components/table-team";
+import { readPriorStandings } from "@/features/competition/snapshot-store";
 import { loadCompetition } from "@/features/competition/data";
 import { allRows } from "@/lib/supabase/all-rows";
 import { gridSlots, type PickCounts } from "@/features/competition/grid-slots";
@@ -126,6 +127,8 @@ export default async function GridPage({
     { data: submissions },
     { data: teams },
     { data: comments },
+    countsResult,
+    priorCompetition,
   ] =
     week && entry
       ? await Promise.all([
@@ -154,8 +157,29 @@ export default async function GridPage({
             .from("weekly_comments")
             .select("entry_id, body")
             .eq("week_id", week.id),
+          supabase.rpc("week_pick_counts", { target_week_id: week.id }),
+          (async () => {
+            const prior = week.week_number - 1;
+            const saved = await readPriorStandings(entry.season_id, prior);
+            return (
+              saved ??
+              loadCompetition(supabase, entry.season_id, prior, {
+                includeComments: false,
+                includePayouts: false,
+                includeTeams: false,
+              })
+            );
+          })(),
         ])
-      : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
+      : [
+          { data: [] },
+          { data: [] },
+          { data: [] },
+          { data: [] },
+          { data: [] },
+          { data: [], error: null },
+          null,
+        ];
 
   const games: ScoringGame[] = (gameRows ?? []).map((row) => {
     const line = Array.isArray(row.pool_lines)
@@ -200,18 +224,6 @@ export default async function GridPage({
           .order("id"),
       )
     : { data: [] };
-  const [countsResult, priorCompetition] = await Promise.all([
-    week
-      ? supabase.rpc("week_pick_counts", { target_week_id: week.id })
-      : Promise.resolve({ data: [], error: null }),
-    week && entry
-      ? loadCompetition(supabase, entry.season_id, week.week_number - 1, {
-          includeComments: false,
-          includePayouts: false,
-          includeTeams: false,
-        })
-      : Promise.resolve(null),
-  ]);
   // Older deployments can omit occupancy hints until the migration is applied.
   // Never invent placeholders or expose hidden selections on a count-query error.
   if (countsResult.error)
@@ -540,6 +552,7 @@ export default async function GridPage({
               action={
                 week ? (
                   <WeekSelector
+                    clientNavigation
                     weeks={weeks ?? []}
                     selected={week.week_number}
                   />

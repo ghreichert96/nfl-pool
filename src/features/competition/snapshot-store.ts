@@ -61,3 +61,25 @@ export async function readSnapshot(seasonId: number) {
   }
   return undefined;
 }
+
+export async function readPriorStandings(seasonId: number, week: number) {
+  if (week < 1) return undefined;
+  try {
+    const { data, error } = await createAdminClient().rpc(
+      "grid_prior_standings",
+      { target_season: seasonId, prior_week: week },
+    );
+    if (error) throw error;
+    if (data)
+      return data as Pick<
+        CompletedSnapshot["results"][number],
+        "standings" | "sdContests"
+      >;
+  } catch (error) {
+    console.error(
+      "Using live Grid standings after snapshot read failed",
+      error,
+    );
+  }
+  return undefined;
+}
