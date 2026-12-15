@@ -1,3 +1,4 @@
+import { readSnapshot } from "@/features/competition/snapshot-store";
 import {
   sdBeforeWeek,
   type SdResult,
@@ -44,6 +45,7 @@ export default async function StandingsPage({
   const { supabase, entry, isCommissioner } = await getPoolContext();
   const params = await searchParams;
   const view = params.view === "sd" ? "sd1" : (params.view ?? "overall");
+  const snapshotPromise = entry ? readSnapshot(entry.season_id) : undefined;
   const { data: availableWeeks } = entry
     ? await supabase
         .from("pool_weeks")
@@ -52,6 +54,7 @@ export default async function StandingsPage({
         .not("published_at", "is", null)
         .order("week_number")
     : { data: [] };
+  const snapshot = await snapshotPromise;
   const isSidePool = view === "sd1" || view === "sd2" || view === "ud";
   const requestedWeek = isSidePool ? NaN : Number(params.week);
   const selectedWeek = selectPoolWeek(availableWeeks ?? [], requestedWeek);
@@ -62,6 +65,7 @@ export default async function StandingsPage({
           entry.season_id,
           isSidePool ? undefined : selectedWeek.week_number,
           {
+            snapshot,
             includeComments: false,
             includePayouts: true,
             includeTeams: view === "sd1" || view === "sd2" || view === "ud",
@@ -87,6 +91,7 @@ export default async function StandingsPage({
             sidePots: data.sidePots,
             sdContests: data.sdContests,
           },
+          snapshot?.history,
         )
       : new Map();
   const payoutRanks = ranksByPayout(

@@ -1,3 +1,4 @@
+import type { CompletedSnapshot } from "./snapshot";
 import { scoreSdContest, type SdContest } from "./sd-contests";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -22,6 +23,8 @@ export async function loadCompetition(
     includePayouts?: boolean;
     includeTeams?: boolean;
     onlyWeekNumber?: number;
+    // Standings-only reads. Revision history and comments require a full load.
+    snapshot?: CompletedSnapshot;
   } = {},
 ) {
   const {
@@ -89,7 +92,13 @@ export async function loadCompetition(
     ),
   ]);
   if (potsError) throw potsError;
-  const weekIds = (weeks ?? []).map((week) => week.id);
+  const snapshot =
+    !includeComments && includePayouts && onlyWeekNumber === undefined
+      ? options.snapshot
+      : undefined;
+  const weekIds = weeks
+    .filter((w) => !snapshot?.results[w.week_number])
+    .map((w) => w.id);
   const [{ data: gameRows }, { data: submissionRows }, { data: comments }] =
     weekIds.length
       ? await Promise.all([
@@ -187,13 +196,13 @@ export async function loadCompetition(
         ]
       : [];
   });
-  const standings = rankStandings(
-    calculateStandings(
-      (entries ?? []).map((item) => item.id),
-      games,
-      picks,
-    ),
-  );
+  if (snapshot) {
+    const selected = new Set(weeks.map((w) => w.id));
+    const completed = snapshot.games.filter((g) => selected.has(g.weekId));
+    const ids = new Set(completed.map((g) => g.id));
+    games.unshift(...completed);
+    picks.unshift(...snapshot.picks.filter((p) => ids.has(p.gameId)));
+  }
   const contestIds = (contestRows ?? []).map((c) => c.id);
   const { data: participants } = contestIds.length
     ? await allRows(() =>
@@ -208,16 +217,64 @@ export async function loadCompetition(
   const through =
     throughWeekNumber ??
     Math.max(0, ...(weeks ?? []).map((w) => w.week_number));
-  const sdContests = ((contestRows ?? []) as SdContest[]).map((c) =>
-    scoreSdContest(
-      c,
-      (participants ?? [])
-        .filter((p) => p.contest_id === c.id)
-        .map((p) => p.entry_id),
+  const saved = snapshot?.results[through];
+  const { standings, financials, sdContests } = saved
+    ? { ...saved, financials: new Map(saved.financials) }
+    : scoreCompetition(
+        entries,
+        games,
+        picks,
+        through,
+        payoutRows,
+        seasonPots,
+        (contestRows as SdContest[]).map((c) => ({
+          ...c,
+          participantIds: participants
+            .filter((p) => p.contest_id === c.id)
+            .map((p) => p.entry_id),
+        })),
+      );
+  const sd1 = sdContests.find((c) => c.number === 1);
+  const sd2 = sdContests.find((c) => c.number === 2);
+  return {
+    sdContests,
+    entries: entries ?? [],
+    weeks: weeks ?? [],
+    games,
+    picks,
+    standings,
+    financials,
+    submissions: submissionRows ?? [],
+    latest,
+    comments: comments ?? [],
+    teams: teams ?? [],
+    payoutRows: payoutRows ?? [],
+    sidePots: {
+      sd: Number(sd1?.pot ?? seasonPots.sd_pot),
+      sd2: Number(sd2?.pot ?? 0),
+      ud: Number(seasonPots.ud_pot),
+    },
+  };
+}
+
+export function scoreCompetition(
+  entries: { id: number }[],
+  games: ScoringGame[],
+  picks: ScoringPick[],
+  through: number,
+  payoutRows: { rank: number; amount: string | number }[],
+  seasonPots: { sd_pot: number | string; ud_pot: number | string },
+  contests: (SdContest & { participantIds: number[] })[],
+) {
+  const standings = rankStandings(
+    calculateStandings(
+      (entries ?? []).map((item) => item.id),
       games,
       picks,
-      through,
     ),
+  );
+  const sdContests = contests.map((c) =>
+    scoreSdContest(c, c.participantIds, games, picks, through),
   );
   const sd1 = sdContests.find((c) => c.number === 1);
   const sd2 = sdContests.find((c) => c.number === 2);
@@ -299,23 +356,5 @@ export async function loadCompetition(
       },
     ]),
   );
-  return {
-    sdContests,
-    entries: entries ?? [],
-    weeks: weeks ?? [],
-    games,
-    picks,
-    standings,
-    financials,
-    submissions: submissionRows ?? [],
-    latest,
-    comments: comments ?? [],
-    teams: teams ?? [],
-    payoutRows: payoutRows ?? [],
-    sidePots: {
-      sd: Number(sd1?.pot ?? seasonPots.sd_pot),
-      sd2: Number(sd2?.pot ?? 0),
-      ud: Number(seasonPots.ud_pot),
-    },
-  };
+  return { standings, financials, sdContests };
 }

@@ -1,3 +1,5 @@
+import { buildSnapshot } from "./snapshot";
+import { performanceHistory } from "./performance";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { loadCompetition } from "./data";
@@ -261,4 +263,54 @@ it("isolates historical SD payouts and keeps Overall ranked by Main", async () =
   expect(after.financials.get(2)).toMatchObject({ sd: -225, sd2: 225 });
   expect(after.sdContests[0]).toEqual(before.sdContests[0]);
   expect(after.standings.map((s) => s.entryId)).toEqual([1, 2]);
+});
+
+it("matches full scoring and chart history before, at and after the snapshot", async () => {
+  const fixture = seasonFixture();
+  const tables = {
+    ...fixture,
+    payout_schedules: [{ season_id: 1, rank: 1, amount: 500 }],
+    sd_contests: [
+      {
+        id: 1,
+        season_id: 1,
+        number: 1,
+        start_week: 2,
+        end_week: 5,
+        strike_limit: 2,
+        pot: 100,
+        completed_week: null,
+      },
+    ],
+    sd_participants: fixture.pool_entries.map((e) => ({
+      contest_id: 1,
+      entry_id: e.id,
+    })),
+  };
+  const completed = await loadCompetition(clientFor(tables), 1, 5);
+  const snapshot = JSON.parse(JSON.stringify(buildSnapshot(completed, 5)));
+  for (const week of [1, 3, 5, 6]) {
+    const live = await loadCompetition(clientFor(tables), 1, week);
+    const cached = await loadCompetition(clientFor(tables), 1, week, {
+      snapshot,
+      includeComments: false,
+    });
+    expect(cached.standings).toEqual(live.standings);
+    expect(cached.financials).toEqual(live.financials);
+    expect(cached.sdContests).toEqual(live.sdContests);
+    expect(cached.submissions.every((s) => s.week_id > 5)).toBe(true);
+    const ids = live.entries.map((e) => e.id);
+    expect(
+      performanceHistory(
+        ids,
+        cached.games,
+        cached.picks,
+        undefined,
+        cached,
+        snapshot.history,
+      ),
+    ).toEqual(performanceHistory(ids, live.games, live.picks, undefined, live));
+  }
+  completed.games[0].status = "live";
+  expect(() => buildSnapshot(completed, 5)).toThrow("unfinished");
 });

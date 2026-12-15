@@ -186,11 +186,13 @@ export function calculateStandings(
     const active = standings.filter((standing) => !standing.eliminated);
     const deltas = new Map<number, number>();
     for (const standing of active) {
-      const sdPick = byEntry.get(standing.entryId)?.find(
-        (pick) =>
-          pick.kind === "sudden_death" &&
-          gameMap.get(pick.gameId)?.weekId === weekId,
-      );
+      const sdPick = byEntry
+        .get(standing.entryId)
+        ?.find(
+          (pick) =>
+            pick.kind === "sudden_death" &&
+            gameMap.get(pick.gameId)?.weekId === weekId,
+        );
       const game = sdPick ? gameMap.get(sdPick.gameId) : undefined;
       deltas.set(
         standing.entryId,

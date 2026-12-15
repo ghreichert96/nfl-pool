@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
-import { NextResponse } from "next/server";
+import { refreshSnapshots } from "@/features/competition/snapshot-store";
+import { after, NextResponse } from "next/server";
 
 import { ingestEspnLiveStatus } from "@/lib/espn/ingest";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -13,6 +14,7 @@ export async function POST(request: Request) {
   try {
     const result = await ingestEspnLiveStatus({ admin: createAdminClient() });
     if (result.status !== "skipped") {
+      after(() => refreshSnapshots());
       revalidatePath("/");
       revalidatePath("/grid");
       revalidatePath("/standings");

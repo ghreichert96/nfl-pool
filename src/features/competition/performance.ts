@@ -155,14 +155,25 @@ export function performanceHistory(
   picks: ScoringPick[],
   now = Date.now(),
   payoutConfig?: PerformancePayoutConfig,
+  completed?: [number, PerformancePoint[]][],
 ) {
+  const cached = new Map(completed);
+  const included = new Set(games.map((g) => g.weekNumber));
   const history = new Map<number, PerformancePoint[]>(
-    entryIds.map((id) => [id, []]),
+    entryIds.map((id) => [
+      id,
+      cached.get(id)?.filter((point) => included.has(point.week)) ?? [],
+    ]),
   );
   const weekNumbers = [...new Set(games.map((game) => game.weekNumber))].sort(
     (a, b) => a - b,
   );
   for (const week of weekNumbers) {
+    if (
+      completed &&
+      entryIds.every((id) => cached.get(id)?.some((p) => p.week === week))
+    )
+      continue;
     const slate = games.filter((g) => g.weekNumber === week);
     if (
       !slate.some(

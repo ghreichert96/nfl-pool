@@ -1,3 +1,4 @@
+import { readSnapshot } from "@/features/competition/snapshot-store";
 import { NextResponse } from "next/server";
 
 import { loadCompetition } from "@/features/competition/data";
@@ -9,6 +10,7 @@ import { selectPoolWeek } from "@/lib/pool-weeks";
 export async function GET() {
   const { supabase, entry } = await getPoolContext();
   if (!entry) return NextResponse.json({ summary: null });
+  const snapshot = readSnapshot(entry.season_id);
   const { data: weeks } = await supabase
     .from("pool_weeks")
     .select("week_number, lines_freeze_at")
@@ -20,7 +22,7 @@ export async function GET() {
     supabase,
     entry.season_id,
     currentWeek?.week_number,
-    { includeComments: false, includeTeams: false },
+    { snapshot: await snapshot, includeComments: false, includeTeams: false },
   );
   const standing = data.standings.find((item) => item.entryId === entry.id);
   const financial = data.financials.get(entry.id);
