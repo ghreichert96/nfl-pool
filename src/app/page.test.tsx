@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { EMPTY_PICKS } from "../features/picks/model";
 import { MOCK_GAMES } from "../features/picks/mock-games";
 import { PicksExperience } from "../features/picks/picks-experience";
 
@@ -72,10 +73,67 @@ describe("Home", () => {
     ).toBeNull();
   });
 
-  it("removes stale SD drafts from eliminated entrants' submissions", async () => {
+  it("shows the actual revision when kickoff drops SD but keeps other picks", async () => {
+    const savedPicks = {
+      ...EMPTY_PICKS,
+      ats: [
+        { gameId: MOCK_GAMES[1].id, team: MOCK_GAMES[1].away.abbreviation },
+      ],
+    };
+    render(
+      <PicksExperience
+        persistDraft={false}
+        sdLabel="SD2"
+        draftTarget={{ entryId: 1, weekId: 14 }}
+        initialPicks={{
+          ...savedPicks,
+          suddenDeath: { gameId: MOCK_GAMES[0].id, team: "LAR" },
+        }}
+        submitAction={async () => ({
+          ok: true,
+          message: "Picks submitted",
+          savedPicks,
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "SUBMIT" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("SD2 LAR");
+    expect(screen.queryByRole("button", { name: "SAVED" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    expect(screen.getByRole("button", { name: "SAVED" })).toBeEnabled();
+    expect(screen.getByText("ATS 1/6")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("allows retry after a network failure without confirming the draft", async () => {
     const submitAction = vi
       .fn()
-      .mockResolvedValue({ ok: true, message: "Picks submitted" });
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        ok: true,
+        message: "Picks submitted",
+        savedPicks: EMPTY_PICKS,
+      });
+    render(
+      <PicksExperience
+        persistDraft={false}
+        draftTarget={{ entryId: 1, weekId: 14 }}
+        submitAction={submitAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "SUBMIT" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("retry");
+    fireEvent.click(screen.getByRole("button", { name: "SUBMIT" }));
+    expect(await screen.findByRole("button", { name: "SAVED" })).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("removes stale SD drafts from eliminated entrants' submissions", async () => {
+    const submitAction = vi.fn().mockResolvedValue({
+      ok: true,
+      message: "Picks submitted",
+      savedPicks: EMPTY_PICKS,
+    });
     render(
       <PicksExperience
         suddenDeathEliminated

@@ -52,7 +52,7 @@ export async function loadCompetition(
     allRows(() => {
       let query = supabase
         .from("pool_weeks")
-        .select("id, week_number, label")
+        .select("id, week_number, sd_pick_count, label")
         .eq("season_id", seasonId)
         .not("published_at", "is", null);
       if (onlyWeekNumber !== undefined)
@@ -164,6 +164,7 @@ export async function loadCompetition(
       kickoffAt: row.kickoff_at,
       weekId: row.week_id,
       weekNumber: weekMap.get(row.week_id)?.week_number ?? 0,
+      sdPickCount: weekMap.get(row.week_id)?.sd_pick_count ?? 1,
       away: row.away_team,
       home: row.home_team,
       awaySpread: Number(line?.away_spread ?? 0),

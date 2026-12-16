@@ -5,11 +5,13 @@ export type PickCounts = {
   has_best_bet: boolean;
   has_underdog: boolean;
   has_sudden_death: boolean;
+  sd_count?: number;
 };
 export type GridSlot<T> = T | "hidden" | null;
 export function gridSlots<T extends ScoringPick>(
   picks: T[],
   counts?: PickCounts,
+  sdCount = 1,
 ): GridSlot<T>[] {
   const bb = picks.find((p) => p.kind === "ats" && p.isBestBet);
   const ats = picks.filter((p) => p.kind === "ats" && !p.isBestBet);
@@ -26,6 +28,7 @@ export function gridSlots<T extends ScoringPick>(
   // A complete six-ATS submission without a BB still shows all six selections.
   const first =
     bb ?? (hasBB ? "hidden" : regularCount > 5 ? regular.shift()! : null);
+  const sd = picks.filter((p) => p.kind === "sudden_death");
   return [
     first,
     ...Array.from({ length: 5 }, (_, i) => regular[i] ?? null),
@@ -35,7 +38,13 @@ export function gridSlots<T extends ScoringPick>(
     ),
     picks.find((p) => p.kind === "underdog") ??
       (counts?.has_underdog ? "hidden" : null),
-    picks.find((p) => p.kind === "sudden_death") ??
-      (counts?.has_sudden_death ? "hidden" : null),
+    ...Array.from(
+      { length: sdCount },
+      (_, i) =>
+        sd[i] ??
+        (i < (counts?.sd_count ?? Number(!!counts?.has_sudden_death))
+          ? "hidden"
+          : null),
+    ),
   ];
 }

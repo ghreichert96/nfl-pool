@@ -103,9 +103,9 @@ export async function ingestOdds({
         throw new Error("ODDS_API_KEY is missing; last saved lines retained");
       const response = await fetchNflOdds(apiKey, {
         from: new Date(
-          Math.max(Date.now(), freezeAt - 3 * 86400000),
+          Math.max(Date.now(), freezeAt - 66 * 3600000),
         ).toISOString(),
-        to: new Date(freezeAt + 5 * 86400000).toISOString(),
+        to: new Date(freezeAt + 102 * 3600000 - 1).toISOString(),
       });
       received = response.events.length;
       quotaRemaining = response.quota.remaining;

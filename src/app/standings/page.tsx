@@ -383,12 +383,45 @@ function SidePoolTable({
                   {data.weeks.map((week) => {
                     const ineligible =
                       eliminatedByWeek.get(week.id)?.has(poolEntry.id) ?? false;
-                    const pick = data.picks.find(
+                    const selections = data.picks.filter(
                       (p) =>
                         p.entryId === poolEntry.id &&
                         p.kind === kind &&
                         gameMap.get(p.gameId)?.weekId === week.id,
                     );
+                    if (sd && week.sd_pick_count === 2)
+                      return (
+                        <td key={week.id} className="text-center">
+                          {ineligible
+                            ? "—"
+                            : Array.from({ length: 2 }, (_, index) => {
+                                const selection = selections[index];
+                                const matchup =
+                                  selection && gameMap.get(selection.gameId);
+                                const outcome = matchup
+                                  ? pickOutcome(matchup, selection)
+                                  : "pending";
+                                return (
+                                  <div
+                                    key={index}
+                                    className={
+                                      matchup?.status === "final"
+                                        ? resultVisualClass("final", outcome)
+                                        : ""
+                                    }
+                                    aria-label={
+                                      selection
+                                        ? selection.team + ": " + outcome
+                                        : "No revealed pick"
+                                    }
+                                  >
+                                    {selection?.team ?? "—"}
+                                  </div>
+                                );
+                              })}
+                        </td>
+                      );
+                    const pick = selections[0];
                     const game = pick ? gameMap.get(pick.gameId) : undefined;
                     const outcome =
                       pick && game ? pickOutcome(game, pick) : "pending";

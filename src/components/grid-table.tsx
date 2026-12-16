@@ -19,9 +19,18 @@ const headers = [
   "Comment",
 ];
 const columnWidths = [60, 48, 48, 48, 48, 48, 48, 68, 68, 68, 52, 52, 180];
-const tableWidth = columnWidths.reduce((sum, width) => sum + width, 0);
+function columns(doubleSd: boolean) {
+  const labels = [...headers],
+    widths = [...columnWidths];
+  if (doubleSd) {
+    labels.splice(-1, 0, "SD B");
+    widths.splice(-1, 0, 52);
+  }
+  return { labels, widths };
+}
 
-function GridColumns() {
+function GridColumns({ doubleSd }: { doubleSd: boolean }) {
+  const { labels: headers, widths: columnWidths } = columns(doubleSd);
   return (
     <colgroup>
       {columnWidths.map((width, index) => (
@@ -31,7 +40,14 @@ function GridColumns() {
   );
 }
 
-function HeaderRow({ sdLabel }: { sdLabel: string }) {
+function HeaderRow({
+  sdLabel,
+  doubleSd,
+}: {
+  sdLabel: string;
+  doubleSd: boolean;
+}) {
+  const { labels: headers, widths: columnWidths } = columns(doubleSd);
   return (
     <tr>
       {headers.map((label, index) => (
@@ -40,7 +56,11 @@ function HeaderRow({ sdLabel }: { sdLabel: string }) {
           style={{ width: columnWidths[index] }}
           className={`border-b border-r border-slate-800 py-2 text-left text-[11px] font-black uppercase text-slate-100 ${index === 0 ? "w-[60px] min-w-[60px] max-w-[60px] bg-slate-950 px-2" : "px-1"}`}
         >
-          {label === "SD" ? sdLabel : label}
+          {label === "SD"
+            ? sdLabel + (doubleSd ? " A" : "")
+            : label === "SD B"
+              ? sdLabel + " B"
+              : label}
         </th>
       ))}
     </tr>
@@ -50,19 +70,22 @@ function HeaderRow({ sdLabel }: { sdLabel: string }) {
 export function GridPreviewTable({
   children,
   sdLabel = "SD1",
+  doubleSd = false,
 }: {
   children: ReactNode;
   sdLabel?: string;
+  doubleSd?: boolean;
 }) {
+  const tableWidth = columns(doubleSd).widths.reduce((a, b) => a + b, 0);
   return (
     <div className="overflow-x-auto border-t border-slate-800">
       <table
         className="pool-table grid-pick-table table-fixed border-separate border-spacing-0 text-xs"
         style={{ width: tableWidth }}
       >
-        <GridColumns />
+        <GridColumns doubleSd={doubleSd} />
         <thead className="bg-slate-950">
-          <HeaderRow sdLabel={sdLabel} />
+          <HeaderRow doubleSd={doubleSd} sdLabel={sdLabel} />
         </thead>
         <tbody>{children}</tbody>
       </table>
@@ -73,10 +96,13 @@ export function GridPreviewTable({
 export function StickyGridTable({
   children,
   sdLabel = "SD1",
+  doubleSd = false,
 }: {
   children: ReactNode;
   sdLabel?: string;
+  doubleSd?: boolean;
 }) {
+  const tableWidth = columns(doubleSd).widths.reduce((a, b) => a + b, 0);
   const headerRef = useRef<HTMLTableElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -104,9 +130,9 @@ export function StickyGridTable({
           className="pool-table grid-pick-table table-fixed border-separate border-spacing-0 text-xs"
           style={{ width: tableWidth }}
         >
-          <GridColumns />
+          <GridColumns doubleSd={doubleSd} />
           <thead>
-            <HeaderRow sdLabel={sdLabel} />
+            <HeaderRow doubleSd={doubleSd} sdLabel={sdLabel} />
           </thead>
         </table>
         <div
@@ -121,7 +147,7 @@ export function StickyGridTable({
           className="pool-table grid-pick-table table-fixed border-separate border-spacing-0 text-xs"
           style={{ width: tableWidth }}
         >
-          <GridColumns />
+          <GridColumns doubleSd={doubleSd} />
           <tbody>{children}</tbody>
         </table>
       </div>

@@ -21,10 +21,12 @@ import {
 } from "@/components/profile-preferences";
 import { createClient } from "../../lib/supabase/client";
 import { PregameLineEditor, PregameLineLock } from "./pregame-line-controls";
-import { preserveLockedPicks } from "./submission";
+import { preserveLockedPicks, toSubmissionPicks } from "./submission";
 
 import { MOCK_GAMES } from "./mock-games";
 import {
+  sdSelections,
+  sdFields,
   EMPTY_PICKS,
   favoriteFor,
   formatSpread,
@@ -39,6 +41,7 @@ import {
   type TotalPick,
 } from "./model";
 
+const SdCountContext = createContext(1);
 const SdLabelContext = createContext("SD1");
 const draftStorageKey = "hppp:2026:week-1:draft";
 const selectedClass = "control-pressed";
@@ -56,18 +59,24 @@ function serializePicks(picks: Picks) {
         a.direction.localeCompare(b.direction),
     ),
     bestBet: picks.bestBet,
-    suddenDeath: picks.suddenDeath,
+    ...sdFields(
+      sdSelections(picks).sort((a, b) => a.gameId.localeCompare(b.gameId)),
+    ),
     underdog: picks.underdog,
   });
 }
 
-function picksAreComplete(picks: Picks | null, suddenDeathEliminated = false) {
+function picksAreComplete(
+  picks: Picks | null,
+  suddenDeathEliminated = false,
+  sdCount = 1,
+) {
   return Boolean(
     picks &&
     picks.ats.length === 6 &&
     picks.totals.length === 3 &&
     picks.bestBet &&
-    (suddenDeathEliminated || picks.suddenDeath) &&
+    (suddenDeathEliminated || sdSelections(picks).length === sdCount) &&
     picks.underdog,
   );
 }
@@ -442,7 +451,7 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
   const sdLabel = useContext(SdLabelContext);
   const status = game.status ?? "upcoming";
   const locked = status !== "upcoming";
-  const lineLocked = locked || Boolean(game.lineFrozen);
+  const lineLocked = locked || Boolean(game.lineFrozen && !game.correctionOpen);
   const canManageLine = !locked && Boolean(game.lineUpdatedAt);
   const matchupLine = (
     <strong className="mt-0.5 whitespace-nowrap text-[11px]">
@@ -454,9 +463,10 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
   const underdog = underdogFor(game);
   const awayIsFavorite = favorite === game.away.abbreviation;
   const total = picks.totals.find((pick) => pick.gameId === game.id);
-  const sdSelected = picks.suddenDeath?.gameId === game.id;
+  const selection = sdSelections(picks).find((p) => p.gameId === game.id);
+  const sdSelected = Boolean(selection);
   const udSelected = picks.underdog?.gameId === game.id;
-  const sdTeam = sdSelected ? picks.suddenDeath!.team : favorite;
+  const sdTeam = selection?.team ?? favorite;
   const lockedControls: Array<{
     label: string;
     selected: boolean;
@@ -546,6 +556,11 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
           )}
           <span className="max-w-full truncate whitespace-nowrap text-[9px] text-slate-400">
             {game.kickoff}
+            {game.lineDeadline && (
+              <span className="block text-[9px]">
+                {game.lineFrozen ? "Locked" : "Locks"} · {game.lineDeadline}
+              </span>
+            )}
             {game.location ? ` · ${game.location}` : ""}
           </span>
         </>
@@ -559,9 +574,10 @@ function CompactFinalInfo({ game, picks }: { game: Game; picks: Picks }) {
   const favorite = favoriteFor(game);
   const underdog = underdogFor(game);
   const total = picks.totals.find((pick) => pick.gameId === game.id);
-  const sdSelected = picks.suddenDeath?.gameId === game.id;
+  const selection = sdSelections(picks).find((p) => p.gameId === game.id);
+  const sdSelected = Boolean(selection);
   const udSelected = picks.underdog?.gameId === game.id;
-  const sdTeam = sdSelected ? picks.suddenDeath!.team : favorite;
+  const sdTeam = selection?.team ?? favorite;
   const controls = [
     {
       label: `${sdTeam}·${sdLabel}`,
@@ -650,15 +666,16 @@ function GameRow({
   const total = picks.totals.find((pick) => pick.gameId === game.id);
   const favorite = favoriteFor(game);
   const underdog = underdogFor(game);
-  const selectedSdTeam =
-    picks.suddenDeath?.gameId === game.id ? picks.suddenDeath.team : favorite;
+  const sdCount = useContext(SdCountContext);
+  const selection = sdSelections(picks).find((p) => p.gameId === game.id);
+  const selectedSdTeam = selection?.team ?? favorite;
   const sdTeam = sdDisplayOverride ?? selectedSdTeam;
   const awayIsFavorite = favorite === game.away.abbreviation;
   const atsAtLimit = picks.ats.length >= 6 && !ats;
   const totalsAtLimit = picks.totals.length >= 3 && !total;
   const sdUnavailable = Boolean(
     suddenDeathEliminated ||
-    (picks.suddenDeath && picks.suddenDeath.gameId !== game.id),
+    (!selection && sdSelections(picks).length >= sdCount),
   );
   const sdTeamUsed = usedSuddenDeathTeams.includes(sdTeam);
   const udUnavailable = Boolean(
@@ -708,9 +725,10 @@ function GameRow({
     if (suddenDeathEliminated) return;
     setPicks((current) => ({
       ...current,
-      suddenDeath: isTeamSelected(current.suddenDeath, game.id, team)
-        ? null
-        : { gameId: game.id, team },
+      ...sdFields([
+        ...sdSelections(current).filter((p) => p.gameId !== game.id),
+        ...(selection?.team === team ? [] : [{ gameId: game.id, team }]),
+      ]),
     }));
   }
 
@@ -722,7 +740,10 @@ function GameRow({
     if (sdFlipTimer.current) clearTimeout(sdFlipTimer.current);
     sdSwapTimer.current = setTimeout(() => {
       setSdDisplayOverride(nextTeam);
-      setPicks((current) => ({ ...current, suddenDeath: null }));
+      setPicks((current) => ({
+        ...current,
+        ...sdFields(sdSelections(current).filter((p) => p.gameId !== game.id)),
+      }));
     }, 210);
     sdFlipTimer.current = setTimeout(() => setSdFlipping(false), 420);
   }
@@ -910,7 +931,7 @@ function GameRow({
             ▼ U {game.total}
           </SmallToggle>
           <div
-            className={`relative flex min-h-9 overflow-visible rounded-md border transition-colors ${awayIsFavorite ? "order-1" : "order-4"} ${sdFlipping ? "sd-card-flip" : ""} ${sdUnavailable || sdTeamUsed ? "sd-disabled" : isTeamSelected(picks.suddenDeath, game.id, sdTeam) ? selectedClass : idleClass}`}
+            className={`relative flex min-h-9 overflow-visible rounded-md border transition-colors ${awayIsFavorite ? "order-1" : "order-4"} ${sdFlipping ? "sd-card-flip" : ""} ${sdUnavailable || sdTeamUsed ? "sd-disabled" : isTeamSelected(selection ?? null, game.id, sdTeam) ? selectedClass : idleClass}`}
           >
             <button
               type="button"
@@ -920,7 +941,7 @@ function GameRow({
                   ? `${sdLabel} unavailable`
                   : "Press and hold to show the other team"
               }
-              aria-pressed={isTeamSelected(picks.suddenDeath, game.id, sdTeam)}
+              aria-pressed={isTeamSelected(selection ?? null, game.id, sdTeam)}
               aria-disabled={Boolean(
                 (locked && !allowLockedEdits) || sdUnavailable || sdTeamUsed,
               )}
@@ -1123,6 +1144,39 @@ function StatusBadge({
   );
 }
 
+function pickDifferences(
+  draft: Picks,
+  saved: Picks,
+  games: Game[],
+  sdLabel: string,
+  lockedOnly: boolean,
+) {
+  const labels = {
+    ats: "ATS",
+    total: "O/U",
+    sudden_death: sdLabel,
+    underdog: "UD",
+  };
+  const differences = new Set<string>();
+  for (const pick of [
+    ...toSubmissionPicks(draft),
+    ...toSubmissionPicks(saved),
+  ]) {
+    const game = games.find((item) => item.id === pick.gameId);
+    if (lockedOnly && (!game?.status || game.status === "upcoming")) continue;
+    const choice =
+      pick.team ??
+      [game?.away.abbreviation, game?.home.abbreviation].join("/") +
+        " " +
+        pick.totalDirection;
+    const label = [labels[pick.kind], choice, pick.isBestBet ? "BB" : ""]
+      .join(" ")
+      .trim();
+    if (!differences.delete(label)) differences.add(label);
+  }
+  return [...differences].join(", ");
+}
+
 function Preview({
   picks,
   setPicks,
@@ -1145,7 +1199,7 @@ function Preview({
   submitAction?: (
     target: { entryId: number; weekId: number; sdContestId?: number | null },
     picks: Picks,
-  ) => Promise<{ ok: boolean; message: string }>;
+  ) => Promise<{ ok: boolean; message: string; savedPicks?: Picks }>;
   submittedDraft: string | null;
   setSubmittedDraft: React.Dispatch<React.SetStateAction<string | null>>;
   allowLockedEdits: boolean;
@@ -1155,6 +1209,7 @@ function Preview({
   const [message, setMessage] = useState(
     draftTarget ? "Draft saved" : "Draft saved on this device",
   );
+  const [warning, setWarning] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [minimized, setMinimized] = useState(false);
   useEffect(() => {
@@ -1169,17 +1224,27 @@ function Preview({
     () => (submittedDraft ? (JSON.parse(submittedDraft) as Picks) : null),
     [submittedDraft],
   );
+  const sdCount = useContext(SdCountContext);
   const serializedDraft = serializePicks(picks);
   const complete =
     picks.ats.length === 6 &&
     picks.totals.length === 3 &&
     Boolean(
       picks.bestBet &&
-      (suddenDeathEliminated || picks.suddenDeath) &&
+      (suddenDeathEliminated || sdSelections(picks).length === sdCount) &&
       picks.underdog,
     );
   const submitted = submittedDraft === serializedDraft;
   const modified = submittedDraft !== null && !submitted;
+  const lockedDifferences =
+    draftTarget && !allowLockedEdits && !submitted
+      ? pickDifferences(picks, savedPicks ?? EMPTY_PICKS, games, sdLabel, true)
+      : "";
+  const alert =
+    warning ||
+    (lockedDifferences
+      ? `Locked picks differ from your submission (${lockedDifferences}). ${savedPicks ? "Revert to see saved picks." : "No picks submitted."}`
+      : "");
   const actionable =
     modified ||
     picks.ats.length > 0 ||
@@ -1201,8 +1266,11 @@ function Preview({
   const sideStatusItems = [
     { label: "UD", filled: Boolean(picks.underdog) },
     {
-      label: sdLabel,
-      filled: suddenDeathEliminated || Boolean(picks.suddenDeath),
+      label:
+        sdCount === 2 && !suddenDeathEliminated
+          ? sdLabel + " " + sdSelections(picks).length + "/2"
+          : sdLabel,
+      filled: suddenDeathEliminated || sdSelections(picks).length === sdCount,
     },
   ];
 
@@ -1337,7 +1405,9 @@ function Preview({
               );
             })}
           </div>
-          <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_48px_48px] gap-1 text-[9px] font-black">
+          <div
+            className={`grid ${sdCount === 2 ? "grid-cols-6" : "grid-cols-[repeat(3,minmax(0,1fr))_48px_48px]"} gap-1 text-[9px] font-black`}
+          >
             {Array.from({ length: 3 }, (_, index) => {
               const pick = picks.totals[index];
               if (!pick)
@@ -1372,17 +1442,31 @@ function Preview({
             >
               {picks.underdog?.team ?? "—"}·UD
             </span>
-            <span
-              aria-label={
-                picks.suddenDeath
-                  ? `${picks.suddenDeath.team} ${sdLabel}`
-                  : `${sdLabel} not selected`
-              }
-              className={`truncate rounded-full border px-1 py-1 text-center ${picks.suddenDeath ? previewResultClass(gameMap.get(picks.suddenDeath.gameId), standingForTeam(gameMap.get(picks.suddenDeath.gameId), picks.suddenDeath.team, "side")) : "border-dashed border-slate-700 text-slate-600"}`}
-            >
-              {picks.suddenDeath?.team ?? "—"}·{sdLabel}
-            </span>
+            {Array.from({ length: sdCount }, (_, index) => {
+              const selection = sdSelections(picks)[index];
+              return (
+                <span
+                  key={index}
+                  aria-label={
+                    selection
+                      ? `${selection.team} ${sdLabel}`
+                      : `${sdLabel} not selected`
+                  }
+                  className={`truncate rounded-full border px-1 py-1 text-center ${selection ? previewResultClass(gameMap.get(selection.gameId), standingForTeam(gameMap.get(selection.gameId), selection.team, "side")) : "border-dashed border-slate-700 text-slate-600"}`}
+                >
+                  {selection?.team ?? "—"}·{sdLabel}
+                </span>
+              );
+            })}
           </div>
+        </div>
+      )}
+      {alert && (
+        <div
+          role="alert"
+          className="border-t border-amber-500 bg-amber-950 px-3 py-2 text-xs font-bold text-amber-100"
+        >
+          {alert}
         </div>
       )}
       <div className="grid grid-cols-[52px_1fr_minmax(112px,1.25fr)] border-t border-slate-800">
@@ -1392,6 +1476,7 @@ function Preview({
               type="button"
               disabled={!modified}
               onClick={() => {
+                setWarning("");
                 setPicks(savedPicks);
                 setMessage("Submission restored");
               }}
@@ -1455,16 +1540,52 @@ function Preview({
           type="button"
           disabled={submitting}
           onClick={async () => {
-            if (draftTarget && submitAction) {
-              setSubmitting(true);
-              const result = await submitAction(draftTarget, picks);
-              setSubmitting(false);
-              setMessage(result.message);
-              if (!result.ok) return;
+            if (!draftTarget) {
+              setSubmittedDraft(serializedDraft);
+              setMessage("Demo submission recorded");
+              return;
             }
-
-            setSubmittedDraft(serializePicks(picks));
-            if (!draftTarget) setMessage("Demo submission recorded");
+            if (!submitAction) return;
+            setSubmitting(true);
+            setWarning("");
+            try {
+              const result = await submitAction(draftTarget, picks);
+              if (!result.ok) {
+                setWarning(result.message);
+                return;
+              }
+              // Commissioner edits use a separate action that can replace locked picks.
+              const confirmed =
+                result.savedPicks ?? (allowLockedEdits ? picks : null);
+              if (!confirmed) {
+                setWarning(
+                  "Could not verify your submission. Reload and check your saved picks.",
+                );
+                return;
+              }
+              const recorded = serializePicks(confirmed);
+              setSubmittedDraft(recorded);
+              if (recorded !== serializedDraft) {
+                const changes = pickDifferences(
+                  picks,
+                  confirmed,
+                  games,
+                  sdLabel,
+                  false,
+                );
+                setWarning(
+                  `Some changes were not saved${changes ? " (" + changes + ")" : ""}. Revert to see saved picks.`,
+                );
+                return;
+              }
+              setMessage(result.message);
+            } catch {
+              setWarning(
+                "Could not confirm submission. Check your connection and retry.",
+              );
+            } finally {
+              setSubmitting(false);
+            }
           }}
           className={`min-h-12 px-3 text-lg font-black shadow-[inset_0_-3px_0_rgb(5_90_65/0.55)] active:shadow-[inset_0_3px_5px_rgb(5_46_22/0.55)] disabled:opacity-60 ${submitted ? "submit-saved" : actionable ? "submit-ready" : "submit-neutral"}`}
         >
@@ -1477,6 +1598,7 @@ function Preview({
 
 type PicksExperienceProps = {
   sdLabel?: string;
+  sdCount?: number;
   games?: Game[];
   initialPicks?: Picks;
   draftTarget?: {
@@ -1489,7 +1611,7 @@ type PicksExperienceProps = {
   submitAction?: (
     target: { entryId: number; weekId: number; sdContestId?: number | null },
     picks: Picks,
-  ) => Promise<{ ok: boolean; message: string }>;
+  ) => Promise<{ ok: boolean; message: string; savedPicks?: Picks }>;
   initialComment?: string;
   commentLocked?: boolean;
   commentAction?: (
@@ -1508,6 +1630,7 @@ type PicksExperienceProps = {
 
 export function PicksExperience({
   sdLabel = "SD1",
+  sdCount = 1,
   games = MOCK_GAMES,
   initialPicks = EMPTY_PICKS,
   draftTarget,
@@ -1526,11 +1649,11 @@ export function PicksExperience({
   persistDraft = true,
 }: PicksExperienceProps) {
   const eligiblePicks = (value: Picks): Picks =>
-    suddenDeathEliminated ? { ...value, suddenDeath: null } : value;
+    suddenDeathEliminated ? { ...value, ...sdFields([]) } : value;
   const [draftPicks, setPicks] = useState<Picks>(initialPicks);
   const picks = useMemo(
     () =>
-      suddenDeathEliminated ? { ...draftPicks, suddenDeath: null } : draftPicks,
+      suddenDeathEliminated ? { ...draftPicks, ...sdFields([]) } : draftPicks,
     [draftPicks, suddenDeathEliminated],
   );
   const [submittedDraft, setSubmittedDraft] = useState<string | null>(
@@ -1618,169 +1741,183 @@ export function PicksExperience({
   const allPicksSubmitted = picksAreComplete(
     submittedPicks,
     suddenDeathEliminated,
+    sdCount,
   );
   const hasSubmittedPicks = submittedPicks !== null;
   return (
-    <SdLabelContext.Provider value={sdLabel}>
-      <div className="mx-auto max-w-2xl px-2 pb-[calc(12rem+env(safe-area-inset-bottom))] sm:pb-36">
-        <CompactPageHeader
-          sticky
-          className="-mx-2"
-          title={
-            <span
-              ref={statusKeyRef}
-              className="flex min-w-0 items-center gap-1 text-[9px] font-black uppercase"
-            >
-              <span className="relative">
-                <button
-                  type="button"
-                  aria-label={linesFrozen ? "Lines locked" : "Lines unlocked"}
-                  aria-expanded={statusKey === "lines"}
-                  aria-controls="lines-status-key"
-                  onClick={() =>
-                    setStatusKey((current) =>
-                      current === "lines" ? null : "lines",
-                    )
-                  }
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 ${linesFrozen ? "border-blue-600 text-blue-300" : "border-amber-600 text-amber-300"}`}
-                >
-                  Lines
-                  <HeaderStatusIcon kind="lines" active={linesFrozen} />
-                </button>
-                {statusKey === "lines" && (
-                  <span
-                    id="lines-status-key"
-                    role="note"
-                    className="game-card absolute top-full left-0 z-50 mt-1 grid w-36 gap-1.5 rounded-md border p-2 text-[9px] normal-case shadow-xl"
+    <SdCountContext.Provider value={sdCount}>
+      <SdLabelContext.Provider value={sdLabel}>
+        <div className="mx-auto max-w-2xl px-2 pb-[calc(12rem+env(safe-area-inset-bottom))] sm:pb-36">
+          <CompactPageHeader
+            sticky
+            className="-mx-2"
+            title={
+              <span
+                ref={statusKeyRef}
+                className="flex min-w-0 items-center gap-1 text-[9px] font-black uppercase"
+              >
+                <span className="relative">
+                  <button
+                    type="button"
+                    aria-label={linesFrozen ? "Lines locked" : "Lines unlocked"}
+                    aria-expanded={statusKey === "lines"}
+                    aria-controls="lines-status-key"
+                    onClick={() =>
+                      setStatusKey((current) =>
+                        current === "lines" ? null : "lines",
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 ${linesFrozen ? "border-blue-600 text-blue-300" : "border-amber-600 text-amber-300"}`}
                   >
+                    Lines
+                    <HeaderStatusIcon kind="lines" active={linesFrozen} />
+                  </button>
+                  {statusKey === "lines" && (
                     <span
-                      aria-current={!linesFrozen ? "true" : undefined}
-                      className={`flex items-center gap-1.5 rounded border px-1 py-1 text-amber-300 ${!linesFrozen ? "border-amber-500 bg-amber-950/50" : "border-transparent opacity-70"}`}
+                      id="lines-status-key"
+                      role="note"
+                      className="game-card absolute top-full left-0 z-50 mt-1 grid w-36 gap-1.5 rounded-md border p-2 text-[9px] normal-case shadow-xl"
                     >
-                      <span className="uppercase">Lines</span>
-                      <HeaderStatusIcon kind="lines" active={false} />
-                      <span className="text-slate-200">= Lines open</span>
+                      <span
+                        aria-current={!linesFrozen ? "true" : undefined}
+                        className={`flex items-center gap-1.5 rounded border px-1 py-1 text-amber-300 ${!linesFrozen ? "border-amber-500 bg-amber-950/50" : "border-transparent opacity-70"}`}
+                      >
+                        <span className="uppercase">Lines</span>
+                        <HeaderStatusIcon kind="lines" active={false} />
+                        <span className="text-slate-200">= Lines open</span>
+                      </span>
+                      <span
+                        aria-current={linesFrozen ? "true" : undefined}
+                        className={`flex items-center gap-1.5 rounded border px-1 py-1 text-blue-300 ${linesFrozen ? "border-blue-500 bg-blue-950/50" : "border-transparent opacity-70"}`}
+                      >
+                        <span className="uppercase">Lines</span>
+                        <HeaderStatusIcon kind="lines" active />
+                        <span className="text-slate-200">= Lines frozen</span>
+                      </span>
                     </span>
-                    <span
-                      aria-current={linesFrozen ? "true" : undefined}
-                      className={`flex items-center gap-1.5 rounded border px-1 py-1 text-blue-300 ${linesFrozen ? "border-blue-500 bg-blue-950/50" : "border-transparent opacity-70"}`}
-                    >
-                      <span className="uppercase">Lines</span>
-                      <HeaderStatusIcon kind="lines" active />
-                      <span className="text-slate-200">= Lines frozen</span>
-                    </span>
-                  </span>
-                )}
-              </span>
-              <span className="relative">
-                <button
-                  type="button"
-                  aria-label={
-                    allPicksSubmitted
-                      ? "Picks submitted"
-                      : hasSubmittedPicks
-                        ? "Picks submitted incomplete"
-                        : "Picks not submitted"
-                  }
-                  aria-expanded={statusKey === "picks"}
-                  aria-controls="picks-status-key"
-                  onClick={() =>
-                    setStatusKey((current) =>
-                      current === "picks" ? null : "picks",
-                    )
-                  }
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 ${allPicksSubmitted ? "border-emerald-700 text-emerald-300" : hasSubmittedPicks ? "border-violet-600 text-violet-300" : "border-red-700 text-red-300"}`}
-                >
-                  Picks
-                  <HeaderStatusIcon
-                    kind="picks"
-                    active={allPicksSubmitted}
-                    partial={hasSubmittedPicks && !allPicksSubmitted}
-                  />
-                </button>
-                {statusKey === "picks" && (
-                  <span
-                    id="picks-status-key"
-                    role="note"
-                    className="game-card absolute top-full left-0 z-50 mt-1 grid w-40 gap-1.5 rounded-md border p-2 text-[9px] normal-case shadow-xl"
+                  )}
+                </span>
+                <span className="relative">
+                  <button
+                    type="button"
+                    aria-label={
+                      allPicksSubmitted
+                        ? "Picks submitted"
+                        : hasSubmittedPicks
+                          ? "Picks submitted incomplete"
+                          : "Picks not submitted"
+                    }
+                    aria-expanded={statusKey === "picks"}
+                    aria-controls="picks-status-key"
+                    onClick={() =>
+                      setStatusKey((current) =>
+                        current === "picks" ? null : "picks",
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 ${allPicksSubmitted ? "border-emerald-700 text-emerald-300" : hasSubmittedPicks ? "border-violet-600 text-violet-300" : "border-red-700 text-red-300"}`}
                   >
+                    Picks
+                    <HeaderStatusIcon
+                      kind="picks"
+                      active={allPicksSubmitted}
+                      partial={hasSubmittedPicks && !allPicksSubmitted}
+                    />
+                  </button>
+                  {statusKey === "picks" && (
                     <span
-                      aria-current={!hasSubmittedPicks ? "true" : undefined}
-                      className={`flex items-center gap-1.5 rounded border px-1 py-1 text-red-300 ${!hasSubmittedPicks ? "border-red-500 bg-red-950/50" : "border-transparent opacity-70"}`}
+                      id="picks-status-key"
+                      role="note"
+                      className="game-card absolute top-full left-0 z-50 mt-1 grid w-40 gap-1.5 rounded-md border p-2 text-[9px] normal-case shadow-xl"
                     >
-                      <span className="uppercase">Picks</span>
-                      <HeaderStatusIcon kind="picks" active={false} />
-                      <span className="text-slate-200">= Not submitted</span>
+                      <span
+                        aria-current={!hasSubmittedPicks ? "true" : undefined}
+                        className={`flex items-center gap-1.5 rounded border px-1 py-1 text-red-300 ${!hasSubmittedPicks ? "border-red-500 bg-red-950/50" : "border-transparent opacity-70"}`}
+                      >
+                        <span className="uppercase">Picks</span>
+                        <HeaderStatusIcon kind="picks" active={false} />
+                        <span className="text-slate-200">= Not submitted</span>
+                      </span>
+                      <span
+                        aria-current={
+                          hasSubmittedPicks && !allPicksSubmitted
+                            ? "true"
+                            : undefined
+                        }
+                        className={`flex items-center gap-1.5 rounded border px-1 py-1 text-violet-300 ${hasSubmittedPicks && !allPicksSubmitted ? "border-violet-500 bg-violet-950/50" : "border-transparent opacity-70"}`}
+                      >
+                        <span className="uppercase">Picks</span>
+                        <HeaderStatusIcon kind="picks" active={false} partial />
+                        <span className="text-slate-200">= Incomplete</span>
+                      </span>
+                      <span
+                        aria-current={allPicksSubmitted ? "true" : undefined}
+                        className={`flex items-center gap-1.5 rounded border px-1 py-1 text-emerald-300 ${allPicksSubmitted ? "border-emerald-500 bg-emerald-950/50" : "border-transparent opacity-70"}`}
+                      >
+                        <span className="uppercase">Picks</span>
+                        <HeaderStatusIcon kind="picks" active />
+                        <span className="text-slate-200">= Submitted</span>
+                      </span>
                     </span>
-                    <span
-                      aria-current={
-                        hasSubmittedPicks && !allPicksSubmitted
-                          ? "true"
-                          : undefined
-                      }
-                      className={`flex items-center gap-1.5 rounded border px-1 py-1 text-violet-300 ${hasSubmittedPicks && !allPicksSubmitted ? "border-violet-500 bg-violet-950/50" : "border-transparent opacity-70"}`}
-                    >
-                      <span className="uppercase">Picks</span>
-                      <HeaderStatusIcon kind="picks" active={false} partial />
-                      <span className="text-slate-200">= Incomplete</span>
-                    </span>
-                    <span
-                      aria-current={allPicksSubmitted ? "true" : undefined}
-                      className={`flex items-center gap-1.5 rounded border px-1 py-1 text-emerald-300 ${allPicksSubmitted ? "border-emerald-500 bg-emerald-950/50" : "border-transparent opacity-70"}`}
-                    >
-                      <span className="uppercase">Picks</span>
-                      <HeaderStatusIcon kind="picks" active />
-                      <span className="text-slate-200">= Submitted</span>
-                    </span>
-                  </span>
-                )}
+                  )}
+                </span>
+                <UpdateStatus freshness={scoreFreshness} />
               </span>
-              <UpdateStatus freshness={scoreFreshness} />
-            </span>
-          }
-          action={
-            <WeekSelector
-              clientNavigation
-              beforeChange={() => flushDraft.current?.()}
-              weeks={weeks}
-              selected={weekNumber}
-            />
-          }
-        />
-        <section
-          className="mt-1.5 space-y-2"
-          aria-label={`Week ${weekNumber} games`}
-        >
-          {games.map((game) => (
-            <GameRow
-              key={game.id}
-              game={game}
-              picks={picks}
-              setPicks={setPicks}
-              usedSuddenDeathTeams={usedSuddenDeathTeams}
-              suddenDeathEliminated={suddenDeathEliminated}
-              allowLockedEdits={allowLockedEdits}
-            />
-          ))}
-          <WeeklyCommentEditor
-            draftTarget={draftTarget}
-            initialComment={initialComment}
-            locked={commentLocked}
-            action={commentAction}
+            }
+            action={
+              <WeekSelector
+                clientNavigation
+                beforeChange={() => flushDraft.current?.()}
+                weeks={weeks}
+                selected={weekNumber}
+              />
+            }
           />
-        </section>
-        <Preview
-          picks={picks}
-          setPicks={setPicks}
-          games={games}
-          draftTarget={draftTarget}
-          submitAction={submitAction}
-          submittedDraft={submittedDraft}
-          setSubmittedDraft={setSubmittedDraft}
-          suddenDeathEliminated={suddenDeathEliminated}
-          allowLockedEdits={allowLockedEdits}
-        />
-      </div>
-    </SdLabelContext.Provider>
+          <section
+            className="mt-1.5 space-y-2"
+            aria-label={`Week ${weekNumber} games`}
+          >
+            {sdCount === 2 &&
+              !suddenDeathEliminated &&
+              (submittedPicks ? sdSelections(submittedPicks).length : 0) <
+                2 && (
+                <p className="rounded border border-amber-800 px-2 py-1 text-xs text-amber-200">
+                  {submittedPicks && sdSelections(submittedPicks).length === 1
+                    ? "One SD2 pick saved. Submit a second team from another game."
+                    : "SD2 requires two unused teams in different games."}{" "}
+                  Each loss or missing pick costs one strike.
+                </p>
+              )}
+            {games.map((game) => (
+              <GameRow
+                key={game.id}
+                game={game}
+                picks={picks}
+                setPicks={setPicks}
+                usedSuddenDeathTeams={usedSuddenDeathTeams}
+                suddenDeathEliminated={suddenDeathEliminated}
+                allowLockedEdits={allowLockedEdits}
+              />
+            ))}
+            <WeeklyCommentEditor
+              draftTarget={draftTarget}
+              initialComment={initialComment}
+              locked={commentLocked}
+              action={commentAction}
+            />
+          </section>
+          <Preview
+            picks={picks}
+            setPicks={setPicks}
+            games={games}
+            draftTarget={draftTarget}
+            submitAction={submitAction}
+            submittedDraft={submittedDraft}
+            setSubmittedDraft={setSubmittedDraft}
+            suddenDeathEliminated={suddenDeathEliminated}
+            allowLockedEdits={allowLockedEdits}
+          />
+        </div>
+      </SdLabelContext.Provider>
+    </SdCountContext.Provider>
   );
 }

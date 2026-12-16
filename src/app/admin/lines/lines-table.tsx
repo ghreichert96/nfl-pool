@@ -20,6 +20,8 @@ export type EditableLine = {
   away: string;
   home: string;
   status: string;
+  deadline?: string;
+  locked?: boolean;
   odds_refresh_error?: string | null;
   spread_book: string | null;
   total_book: string | null;
@@ -31,6 +33,7 @@ export function LinesTable({
   weekNumber,
   weeks,
   frozen,
+  rolling = false,
   rows,
   freshness,
 }: {
@@ -38,6 +41,7 @@ export function LinesTable({
   weekNumber: number;
   weeks: { id: number; week_number: number; label: string }[];
   frozen: boolean;
+  rolling?: boolean;
   rows: EditableLine[];
   freshness?: Freshness;
 }) {
@@ -186,23 +190,42 @@ export function LinesTable({
             <RefreshIcon />
           </button>
         </form>
-        <form
-          action={toggleLinesFreeze}
-          onSubmit={(e) => {
-            if (!guard()) e.preventDefault();
-          }}
-        >
-          <input type="hidden" name="week_id" value={weekId} />
-          <input type="hidden" name="freeze" value={frozen ? "0" : "1"} />
-          <button className="admin-button">{frozen ? "Unlock" : "Lock"}</button>
-        </form>
+        {(!rolling || frozen) && (
+          <form
+            action={toggleLinesFreeze}
+            onSubmit={(e) => {
+              if (!guard()) e.preventDefault();
+            }}
+          >
+            <input type="hidden" name="week_id" value={weekId} />
+            <input type="hidden" name="freeze" value={frozen ? "0" : "1"} />
+            <button className="admin-button">
+              {frozen ? "Unlock" : "Lock"}
+            </button>
+          </form>
+        )}
         <button
           disabled={!dirty || pending}
           className="admin-button submit-ready"
           onClick={() =>
             start(async () => {
               try {
-                const result = await saveLinesBatch(weekId, changed);
+                const reason =
+                  rolling && changed.some((r) => r.locked)
+                    ? window
+                        .prompt(
+                          "Reason for correcting locked lines (recorded in the audit log)",
+                        )
+                        ?.trim()
+                    : undefined;
+                if (rolling && changed.some((r) => r.locked) && !reason) {
+                  setMessage("A correction reason is required.");
+                  return;
+                }
+                const result = await saveLinesBatch(
+                  weekId,
+                  reason ? changed.map((row) => ({ ...row, reason })) : changed,
+                );
                 setMessage(result.message);
                 if (result.ok) router.refresh();
               } catch {
@@ -262,7 +285,8 @@ export function LinesTable({
                 <th>{r.home}</th>
                 <td>{numeric(r, i, "total")}</td>
                 <td className="max-w-24 text-[9px]">
-                  <div>{frozen ? "Locked" : r.status}</div>
+                  <div>{frozen || r.locked ? "Locked" : r.status}</div>
+                  <small>{r.deadline}</small>
                   {r.odds_refresh_error && (
                     <p
                       role="alert"

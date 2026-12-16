@@ -54,7 +54,7 @@ Admin pane can refresh the active week's NFL spreads and totals before its lines
 are frozen. Each refresh retains bookmaker snapshots, consensus lines, quota
 information, and an audit record.
 
-Scheduled refreshes use `.github/workflows/odds-ingestion.yml`. Configure these
+Supabase Cron schedules refreshes. The manual fallback uses `.github/workflows/odds-ingestion.yml`. Configure these
 GitHub Actions secrets:
 
 - `ODDS_INGEST_URL`: the deployed Vercel origin, without a trailing slash
@@ -77,23 +77,21 @@ tables and scoring behavior remain code-controlled.
 
 ### Ingestion schedule (Eastern time)
 
-| Job                               | Schedule                                                           | Scheduler         |
-| --------------------------------- | ------------------------------------------------------------------ | ----------------- |
-| Initialize upcoming week          | Sunday noon, before that week's games                              | GitHub Actions    |
-| Refresh open odds                 | Monday 2 a.m.; Tuesday and Wednesday 8 p.m.                        | GitHub Actions    |
-| Default week rollover             | Tuesday 2 a.m.                                                     | Application clock |
-| Final odds refresh and board lock | Thursday 8 p.m.                                                    | GitHub Actions    |
-| ESPN live scores/status           | Every 2 minutes while games are eligible                           | Supabase Cron     |
-| Final-score validation            | After each slate; eligibility checked hourly at :01, :16, :31, :46 | Supabase Cron     |
-| Unresolved-score reconciliation   | Midnight Monday night / Tuesday morning                            | Supabase Cron     |
+| Job                             | Schedule                                                           | Scheduler         |
+| ------------------------------- | ------------------------------------------------------------------ | ----------------- |
+| Initialize upcoming week        | Sunday noon                                                        | Supabase Cron     |
+| Refresh open odds               | 2 a.m., noon and 8 p.m. while rolling lines are open               | Supabase Cron     |
+| Default week rollover           | Tuesday 2 a.m.                                                     | Application clock |
+| Final refresh attempt           | Two minutes before each game’s line lock                           | Supabase Cron     |
+| ESPN live scores/status         | Every 2 minutes while games are eligible                           | Supabase Cron     |
+| Final-score validation          | After each slate; eligibility checked hourly at :01, :16, :31, :46 | Supabase Cron     |
+| Unresolved-score reconciliation | Midnight Monday night / Tuesday morning                            | Supabase Cron     |
 
-GitHub odds schedules use `America/New_York` to follow daylight saving time.
-The triggering cron expression selects initialize, refresh, or finalize even when
-GitHub starts a run late. GitHub schedules are best effort, not exact-time guarantees.
-The final refresh applies eligible consensus lines and locks the board in one
-transaction. Earlier game-specific locks remain in force; missing consensus
-prevents the lock and reports a failure. Deploy the database migration before
-activating the `finalize` workflow mode.
+Starting in Week 15 of 2026, the database freezes each spread and total an hour
+before its game, even when the last pull fails. The Thursday timestamp remains
+a calendar anchor for selecting weeks. A delayed job cannot reopen a locked line.
+Commissioners can correct a frozen line with a logged reason until kickoff.
+The legacy finalize operation skips rolling weeks.
 
 The week switches by request time, independently of ingestion, at Tuesday 2 a.m.
 Entrants may explicitly select the newly published week before the rollover.
@@ -108,8 +106,7 @@ provider checks. Reconciliation requests three days of results to include Sunday
 A Monday game still running at midnight is handled by subsequent slate validation.
 Cron success records queueing; HTTP and ingestion results indicate application success.
 
-Commissioners can initialize a week, refresh odds, run a final refresh and lock,
-freeze/unfreeze, and edit individual lines in `/admin/lines`. `/admin` provides
+Commissioners can initialize a week, refresh odds, and edit individual lines in `/admin/lines`. `/admin` provides
 ESPN refresh, final validation, reconciliation, score corrections, and release of
 manual score overrides back to provider control. Automation preserves commissioner
 score overrides. No provider request is required just to switch the default week.

@@ -84,6 +84,7 @@ export async function initializeUpcomingLines() {
 }
 
 const editSchema = z.object({
+  reason: z.string().trim().min(1).max(500).optional(),
   game_id: z.number().int().positive(),
   updated_at: z.string().datetime({ offset: true }).nullable(),
   away_spread: z.number().min(-99).max(99).multipleOf(0.5),

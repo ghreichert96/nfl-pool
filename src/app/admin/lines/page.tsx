@@ -30,7 +30,9 @@ export default async function LinesPage({
   const { data: weeks } = season
     ? await supabase
         .from("pool_weeks")
-        .select("id,week_number,label,lines_freeze_at,lines_frozen_at")
+        .select(
+          "id,week_number,label,rolling_lines,lines_freeze_at,lines_frozen_at",
+        )
         .eq("season_id", season.id)
         .order("week_number")
     : { data: [] };
@@ -42,12 +44,14 @@ export default async function LinesPage({
     ? await supabase
         .from("games")
         .select(
-          "id,away_team,home_team,status,game_type,odds_refresh_error,pool_lines(*)",
+          "id,away_team,home_team,status,line_lock_at,line_lock_override,game_type,odds_refresh_error,pool_lines(*)",
         )
         .eq("week_id", week.id)
         .order("kickoff_at")
     : { data: [], error: null };
   if (result.error) throw result.error;
+  // eslint-disable-next-line react-hooks/purity
+  const snapshotTime = Date.now();
   const rows = (result.data ?? []).flatMap((g) => {
     const l = Array.isArray(g.pool_lines) ? g.pool_lines[0] : g.pool_lines;
     return [
@@ -56,6 +60,16 @@ export default async function LinesPage({
         away: g.away_team,
         home: g.home_team,
         status: g.status,
+        deadline:
+          new Date(g.line_lock_at).toLocaleString("en-US", {
+            timeZone: "America/New_York",
+            weekday: "short",
+            hour: "numeric",
+            minute: "2-digit",
+          }) + " ET",
+        locked:
+          g.line_lock_override === true ||
+          Date.parse(g.line_lock_at) <= snapshotTime,
         odds_refresh_error: g.odds_refresh_error,
         game_type: g.game_type,
         updated_at: l?.updated_at ?? null,
@@ -91,6 +105,7 @@ export default async function LinesPage({
             weekId={week.id}
             weekNumber={week.week_number}
             weeks={weeks ?? []}
+            rolling={week.rolling_lines}
             frozen={Boolean(week.lines_frozen_at)}
             rows={rows}
             freshness={{

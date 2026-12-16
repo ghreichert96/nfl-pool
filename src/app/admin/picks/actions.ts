@@ -38,12 +38,17 @@ export async function submitCommissionerPicks(
     .maybeSingle();
   const { data: week } = await admin
     .from("pool_weeks")
-    .select("id, season_id, week_number")
+    .select("id, season_id, week_number, sd_pick_count")
     .eq("id", weekId)
     .maybeSingle();
   if (!entry || !week || entry.season_id !== week.season_id)
     return { ok: false as const, message: "Entry and week do not match" };
 
+  if (parsed.data.secondSuddenDeath && week.sd_pick_count !== 2)
+    return {
+      ok: false as const,
+      message: "Only one SD pick is allowed this week",
+    };
   const { data: sdStrikes, error: sdError } = await supabase.rpc(
     "sudden_death_strikes_before_week",
     { target_entry_id: entryId, target_week_id: weekId },

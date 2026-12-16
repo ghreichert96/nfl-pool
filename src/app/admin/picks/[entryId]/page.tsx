@@ -53,7 +53,7 @@ export default async function CommissionerPickSheet({
   if (!entry) notFound();
   const { data: weeks } = await admin
     .from("pool_weeks")
-    .select("id, week_number, label")
+    .select("id, week_number, sd_pick_count, label")
     .eq("season_id", entry.season_id)
     .order("week_number");
   const week =
@@ -159,7 +159,10 @@ export default async function CommissionerPickSheet({
     )
       picks.totals.push({ gameId, direction: row.total_direction });
     else if (row.kind === "sudden_death" && row.team)
-      picks.suddenDeath = { gameId, team: row.team };
+      picks[picks.suddenDeath ? "secondSuddenDeath" : "suddenDeath"] = {
+        gameId,
+        team: row.team,
+      };
     else if (row.kind === "underdog" && row.team)
       picks.underdog = { gameId, team: row.team };
     return picks;
@@ -184,6 +187,7 @@ export default async function CommissionerPickSheet({
           weekId: week.id,
           sdContestId: sdEligibility.contestId,
         }}
+        sdCount={week.sd_pick_count}
         sdLabel={sdEligibility.label}
         usedSuddenDeathTeams={sdEligibility.usedTeams}
         entryCode={entry.entry_code}

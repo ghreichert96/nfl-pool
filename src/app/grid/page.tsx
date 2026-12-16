@@ -114,7 +114,7 @@ export default async function GridPage({
   const { data: weeks } = entry
     ? await supabase
         .from("pool_weeks")
-        .select("id, label, week_number, lines_freeze_at")
+        .select("id, label, week_number, sd_pick_count, lines_freeze_at")
         .eq("season_id", entry.season_id)
         .not("published_at", "is", null)
         .order("week_number")
@@ -389,8 +389,9 @@ export default async function GridPage({
     return gridSlots(
       picks,
       counts && eliminatedEntries.has(entryId)
-        ? { ...counts, has_sudden_death: false }
+        ? { ...counts, has_sudden_death: false, sd_count: 0 }
         : counts,
+      week.sd_pick_count,
     );
   };
   const gridRow = (poolEntry: { id: number; entry_code: string }) => (
@@ -566,13 +567,19 @@ export default async function GridPage({
               className="shadow-xl"
               preview={
                 ownEntry ? (
-                  <GridPreviewTable sdLabel={sdLabel}>
+                  <GridPreviewTable
+                    doubleSd={week.sd_pick_count === 2}
+                    sdLabel={sdLabel}
+                  >
                     {gridRow(ownEntry)}
                   </GridPreviewTable>
                 ) : undefined
               }
             >
-              <StickyGridTable sdLabel={sdLabel}>
+              <StickyGridTable
+                doubleSd={week.sd_pick_count === 2}
+                sdLabel={sdLabel}
+              >
                 {(entries ?? []).map(gridRow)}
               </StickyGridTable>
               <div className="flex flex-wrap gap-4 border-t border-slate-800 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-300">

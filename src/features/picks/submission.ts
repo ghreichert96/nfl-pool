@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { sdFields, sdSelections } from "./model";
 import type { Game, Picks, TeamPick, TotalPick } from "./model";
 
 const teamPickSchema = z.object({
@@ -12,13 +13,23 @@ const totalPickSchema = z.object({
   direction: z.enum(["over", "under"]),
 });
 
-export const picksSchema = z.object({
-  ats: z.array(teamPickSchema).max(6),
-  totals: z.array(totalPickSchema).max(3),
-  bestBet: teamPickSchema.nullable(),
-  suddenDeath: teamPickSchema.nullable(),
-  underdog: teamPickSchema.nullable(),
-});
+export const picksSchema = z
+  .object({
+    ats: z.array(teamPickSchema).max(6),
+    totals: z.array(totalPickSchema).max(3),
+    bestBet: teamPickSchema.nullable(),
+    suddenDeath: teamPickSchema.nullable(),
+    secondSuddenDeath: teamPickSchema.optional(),
+    underdog: teamPickSchema.nullable(),
+  })
+  .refine(
+    (p) =>
+      !p.secondSuddenDeath ||
+      (p.suddenDeath &&
+        p.suddenDeath.gameId !== p.secondSuddenDeath.gameId &&
+        p.suddenDeath.team !== p.secondSuddenDeath.team),
+    "Choose different SD teams in different games",
+  );
 
 export type SubmissionPick = {
   gameId: string;
@@ -59,9 +70,7 @@ export function preserveLockedPicks(
   const lockedBestBet = saved.bestBet?.gameId
     ? isLocked(saved.bestBet.gameId, games)
     : false;
-  const lockedSuddenDeath = saved.suddenDeath?.gameId
-    ? isLocked(saved.suddenDeath.gameId, games)
-    : false;
+  const sd = mergeTeamPicks(sdSelections(draft), sdSelections(saved), games);
   const lockedUnderdog = saved.underdog?.gameId
     ? isLocked(saved.underdog.gameId, games)
     : false;
@@ -70,7 +79,7 @@ export function preserveLockedPicks(
     ats,
     totals,
     bestBet: lockedBestBet ? saved.bestBet : draft.bestBet,
-    suddenDeath: lockedSuddenDeath ? saved.suddenDeath : draft.suddenDeath,
+    ...sdFields(sd),
     underdog: lockedUnderdog ? saved.underdog : draft.underdog,
   };
 }
@@ -95,17 +104,13 @@ export function toSubmissionPicks(input: Picks): SubmissionPick[] {
       totalDirection: pick.direction,
       isBestBet: false,
     })),
-    ...(picks.suddenDeath
-      ? [
-          {
-            gameId: picks.suddenDeath.gameId,
-            kind: "sudden_death" as const,
-            team: picks.suddenDeath.team,
-            totalDirection: null,
-            isBestBet: false,
-          },
-        ]
-      : []),
+    ...sdSelections(picks).map(({ gameId, team }) => ({
+      gameId,
+      team,
+      kind: "sudden_death" as const,
+      totalDirection: null,
+      isBestBet: false,
+    })),
     ...(picks.underdog
       ? [
           {
@@ -118,4 +123,41 @@ export function toSubmissionPicks(input: Picks): SubmissionPick[] {
         ]
       : []),
   ];
+}
+
+export function fromSubmittedRows(
+  submittedRows: {
+    game_id: number;
+    kind: string;
+    team: string | null;
+    total_direction: string | null;
+    is_best_bet: boolean;
+  }[],
+): Picks {
+  return {
+    ats: submittedRows
+      .filter((pick) => pick.kind === "ats")
+      .map((pick) => ({ gameId: String(pick.game_id), team: pick.team! })),
+    totals: submittedRows
+      .filter((pick) => pick.kind === "total")
+      .map((pick) => ({
+        gameId: String(pick.game_id),
+        direction: pick.total_direction as "over" | "under",
+      })),
+    bestBet: (() => {
+      const pick = submittedRows.find(
+        (item) => item.kind === "ats" && item.is_best_bet,
+      );
+      return pick ? { gameId: String(pick.game_id), team: pick.team! } : null;
+    })(),
+    ...sdFields(
+      submittedRows
+        .filter((row) => row.kind === "sudden_death")
+        .map((row) => ({ gameId: String(row.game_id), team: row.team! })),
+    ),
+    underdog: (() => {
+      const pick = submittedRows.find((item) => item.kind === "underdog");
+      return pick ? { gameId: String(pick.game_id), team: pick.team! } : null;
+    })(),
+  };
 }

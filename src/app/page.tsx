@@ -7,9 +7,8 @@ import { MatchupPicksProvider } from "@/components/matchup-picks";
 import { canShowMatchupPicks } from "@/features/picks/matchup-picks";
 import { PageShell } from "@/components/page-shell";
 import { deriveGameResult, type Game } from "@/features/picks/model";
-import type { Picks } from "@/features/picks/model";
 import { PicksExperience } from "@/features/picks/picks-experience";
-import { picksSchema } from "@/features/picks/submission";
+import { fromSubmittedRows, picksSchema } from "@/features/picks/submission";
 import { selectPoolWeek } from "@/lib/pool-weeks";
 import { createClient } from "@/lib/supabase/server";
 
@@ -94,7 +93,9 @@ export default async function Home({
 
   const { data: availableWeeks } = await supabase
     .from("pool_weeks")
-    .select("id, week_number, label, lines_freeze_at, lines_frozen_at")
+    .select(
+      "id, week_number, sd_pick_count, label, lines_freeze_at, lines_frozen_at",
+    )
     .eq("season_id", entry.season_id)
     .not("published_at", "is", null)
     .order("week_number");
@@ -196,9 +197,17 @@ export default async function Home({
       status,
       lineFrozen:
         status !== "upcoming" ||
-        (row.line_lock_override ??
-          (new Date(row.line_lock_at).getTime() <= now ||
-            Boolean(week.lines_frozen_at))),
+        row.line_lock_override === true ||
+        Date.parse(row.line_lock_at) <= now ||
+        Boolean(week.lines_frozen_at),
+      correctionOpen: Boolean(commissioner) && row.line_lock_override === false,
+      lineDeadline:
+        new Date(row.line_lock_at).toLocaleString("en-US", {
+          timeZone: "America/New_York",
+          weekday: "short",
+          hour: "numeric",
+          minute: "2-digit",
+        }) + " ET",
       lineUpdatedAt:
         commissioner && status === "upcoming" && row.status === "scheduled"
           ? line.updated_at
@@ -231,42 +240,8 @@ export default async function Home({
   const parsedDraft = picksSchema.safeParse(draft?.payload);
   const hasLiveGames = games.some((game) => game.status === "live");
   const scoreFreshness = getScoreFreshness(gameRows ?? [], now);
-  const submittedPicks: Picks | undefined = latestSubmission
-    ? {
-        ats: (submittedRows ?? [])
-          .filter((pick) => pick.kind === "ats")
-          .map((pick) => ({ gameId: String(pick.game_id), team: pick.team! })),
-        totals: (submittedRows ?? [])
-          .filter((pick) => pick.kind === "total")
-          .map((pick) => ({
-            gameId: String(pick.game_id),
-            direction: pick.total_direction as "over" | "under",
-          })),
-        bestBet: (() => {
-          const pick = (submittedRows ?? []).find(
-            (item) => item.kind === "ats" && item.is_best_bet,
-          );
-          return pick
-            ? { gameId: String(pick.game_id), team: pick.team! }
-            : null;
-        })(),
-        suddenDeath: (() => {
-          const pick = (submittedRows ?? []).find(
-            (item) => item.kind === "sudden_death",
-          );
-          return pick
-            ? { gameId: String(pick.game_id), team: pick.team! }
-            : null;
-        })(),
-        underdog: (() => {
-          const pick = (submittedRows ?? []).find(
-            (item) => item.kind === "underdog",
-          );
-          return pick
-            ? { gameId: String(pick.game_id), team: pick.team! }
-            : null;
-        })(),
-      }
+  const submittedPicks = latestSubmission
+    ? fromSubmittedRows(submittedRows)
     : undefined;
 
   return (
@@ -289,11 +264,16 @@ export default async function Home({
         <PicksExperience
           games={games}
           key={`${entry.id}:${week.id}:${sdEligibility.contestId}`}
+          sdCount={week.sd_pick_count}
           sdLabel={sdEligibility.label}
           initialPicks={
             parsedDraft.success
               ? {
                   ...parsedDraft.data,
+                  secondSuddenDeath:
+                    draft?.payload?.sdContestId === sdEligibility.contestId
+                      ? parsedDraft.data.secondSuddenDeath
+                      : submittedPicks?.secondSuddenDeath,
                   suddenDeath:
                     draft?.payload?.sdContestId === sdEligibility.contestId
                       ? parsedDraft.data.suddenDeath

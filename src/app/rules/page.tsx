@@ -8,7 +8,7 @@ const defaults = [
     title: "Deadlines",
     summary: "Line freeze, pick lock, and public reveal times.",
     detail:
-      "Standard lines: Thu 8 PM ET\nEarly/irregular games: 1 hour before kickoff\nPicks: Game kickoff\nVisibility: Picks and Most Picked reveal after kickoff",
+      "Week 15 onward: Spreads and totals lock 1 hour before each kickoff\nCorrections: Commissioner only, with a logged reason before kickoff\nPicks: Game kickoff\nVisibility: Picks and Most Picked reveal after kickoff",
   },
   {
     section_key: "weekly_card",
@@ -72,7 +72,7 @@ export default async function RulesPage() {
         ...section,
         title: "SD1, SD2 and UD",
         summary: `SD1 $${sd} · SD2 $${sd2?.pot ?? 225} · UD $${ud}.`,
-        detail: `SD1: Complete through Week 7; results and payouts preserved\nSD2: Starts Week ${sd2?.start_week ?? 8}; all existing entries; fresh strikes and all teams available\nSD2 strikes: ${sd2?.strike_limit ?? 2} strikes eliminates\nSD pick: One outright winner each week; locks at game kickoff\nSD loss/missing: One strike; tie adds none\nSD reuse: No team reuse within the same contest; SD1 teams may be used in SD2\nField reprieve: If everyone remaining would be eliminated, no strikes that week\nCompletion: Last survivor after a final weekly slate wins; multiple survivors after Week 18 split\nSD2 funding: Winners share $${sd2?.pot ?? 225}; non-winners share the cost; everyone tied pays $0\nUD: Outright win earns frozen positive spread; tie/loss/missing earns 0`,
+        detail: `SD1: Complete through Week 7; results and payouts preserved\nSD2: Starts Week ${sd2?.start_week ?? 8}; all existing entries; fresh strikes and all teams available\nSD2 strikes: ${sd2?.strike_limit ?? 2} strikes eliminates\nSD2 through Week 14: One outright winner weekly\nWeeks 15–18: Two unused teams in different games. Submit separately or together. Each locks at kickoff.\nSD loss/missing: One strike per pick. Two misses can eliminate you in one week. Ties add none.\nSD reuse: No team reuse within the same contest; SD1 teams may be used in SD2\nField reprieve: If everyone remaining would be eliminated, no strikes that week\nCompletion: Last survivor after a final weekly slate wins; multiple survivors after Week 18 split\nSD2 funding: Winners share $${sd2?.pot ?? 225}; non-winners share the cost; everyone tied pays $0\nUD: Outright win earns frozen positive spread; tie/loss/missing earns 0`,
       };
     if (section.section_key === "scoring")
       return {

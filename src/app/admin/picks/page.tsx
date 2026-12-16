@@ -33,7 +33,7 @@ export default async function AdminPicksPage({
           .order("entry_code"),
         supabase
           .from("pool_weeks")
-          .select("id, week_number, label, lines_freeze_at")
+          .select("id, week_number, sd_pick_count, label, lines_freeze_at")
           .eq("season_id", season.id)
           .not("published_at", "is", null)
           .order("week_number"),
@@ -76,11 +76,23 @@ export default async function AdminPicksPage({
     : [{ data: [] }, { data: [] }];
   const latestByEntry = new Map<
     number,
-    { revision: number; submitted_at: string }
+    { id: number; revision: number; submitted_at: string }
   >();
   for (const submission of submissions ?? [])
     if (!latestByEntry.has(submission.entry_id))
       latestByEntry.set(submission.entry_id, submission);
+  const incomplete =
+    currentWeek?.sd_pick_count === 2
+      ? (entries ?? []).filter((entry) => {
+          const latest = latestByEntry.get(entry.id);
+          return (
+            latest &&
+            pickRows?.filter(
+              (p) => p.submission_id === latest.id && p.kind === "sudden_death",
+            ).length === 1
+          );
+        })
+      : [];
   return (
     <PageShell isCommissioner>
       <CompactPageHeader
@@ -102,6 +114,12 @@ export default async function AdminPicksPage({
             .filter((entry) => !latestByEntry.has(entry.id))
             .map((entry) => entry.entry_code)
             .join(", ") || "None"}
+        </p>
+      )}
+      {incomplete.length > 0 && (
+        <p className="mb-2 text-xs text-amber-300">
+          Second SD2 pick needed ·{" "}
+          {incomplete.map((entry) => entry.entry_code).join(", ")}
         </p>
       )}
       <section className="grid gap-1.5">

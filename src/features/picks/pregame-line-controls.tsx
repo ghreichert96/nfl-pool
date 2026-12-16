@@ -20,7 +20,7 @@ export function PregameLineLock({
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
-  const locked = Boolean(game.lineFrozen);
+  const locked = Boolean(game.lineFrozen && !game.correctionOpen);
   const matchup = `${game.away.abbreviation} at ${game.home.abbreviation}`;
   return (
     <>
@@ -110,7 +110,7 @@ function LineEditorDialog({
         Edit matchup lines
       </h2>
       <form
-        action={() => {
+        action={(form) => {
           if (!updatedAt) return;
           setError("");
           startTransition(async () => {
@@ -119,6 +119,9 @@ function LineEditorDialog({
                 spread,
                 total,
                 updatedAt,
+                ...(game.lineFrozen
+                  ? { reason: String(form.get("reason") ?? "").trim() }
+                  : {}),
               });
               if (result.ok) close();
               else setError(result.message);
@@ -128,6 +131,17 @@ function LineEditorDialog({
           });
         }}
       >
+        {game.lineFrozen && (
+          <label className="block text-xs">
+            Correction reason
+            <input
+              name="reason"
+              className="block w-full rounded border p-2"
+              required
+              maxLength={500}
+            />
+          </label>
+        )}
         <fieldset
           disabled={pending}
           className="flex items-center justify-center gap-2 rounded-lg border border-[var(--line)] p-2 text-xs font-bold"

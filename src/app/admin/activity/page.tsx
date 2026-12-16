@@ -46,9 +46,10 @@ export default async function ActivityPage() {
     <PageShell isCommissioner>
       <h1 className="mb-3 font-black">Activity Log</h1>
       <p className="mb-3 text-xs text-slate-400">
-        All times Eastern. Sunday noon initialization; Sunday 8 PM refresh;
-        Monday–Thursday 2 AM, noon and 8 PM refreshes. Thursday 8 PM locks the
-        last saved lines.
+        Sunday noon ET initializes the next week. From Week 15, open lines
+        refresh at 2 AM, noon and 8 PM ET, with a final attempt two minutes
+        before each lock. Each game keeps its last saved lines one hour before
+        kickoff.
       </p>
       <section className="game-card mb-3 rounded-lg border p-3">
         <h2 className="mb-2 font-bold">ESPN score updates</h2>

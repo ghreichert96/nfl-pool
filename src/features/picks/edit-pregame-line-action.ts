@@ -10,6 +10,7 @@ const editSchema = z.union([
   z.object({
     spread: z.number().min(-99).max(99).multipleOf(0.5),
     total: z.number().min(0.5).max(999).multipleOf(0.5),
+    reason: z.string().trim().min(1).max(500).optional(),
     updatedAt: z.iso.datetime({ offset: true }),
   }),
 ]);
@@ -30,6 +31,7 @@ export async function editPregameLine(
     ...("locked" in value
       ? { should_lock: value.locked }
       : {
+          ...(value.reason ? { correction_reason: value.reason } : {}),
           new_spread: value.spread,
           new_total: value.total,
           expected_updated_at: value.updatedAt,

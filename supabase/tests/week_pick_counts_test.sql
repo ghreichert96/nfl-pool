@@ -47,7 +47,7 @@ select is((select ats_count from public.week_pick_counts(990003) where entry_id=
 select is((select total_count from public.week_pick_counts(990003) where entry_id=990002),1,'unrevealed total occupancy is correct');
 select ok((select has_best_bet and has_sudden_death and not has_underdog from public.week_pick_counts(990003) where entry_id=990002),'only submitted side categories and BB are present');
 select is((select array_agg(key order by key) from jsonb_object_keys((select to_jsonb(c) from public.week_pick_counts(990003) c where entry_id=990002)) key),
- array['ats_count','entry_id','has_best_bet','has_sudden_death','has_underdog','total_count']::text[], 'no game IDs, teams, directions or kickoff are exposed');
+ array['ats_count','entry_id','has_best_bet','has_sudden_death','has_underdog','sd_count','total_count']::text[], 'no game IDs, teams, directions or kickoff are exposed');
 select ok(not has_function_privilege('anon','public.week_pick_counts(bigint)','execute'),'anonymous execution is denied');
 reset role;
 insert into public.weekly_submissions(id,entry_id,week_id,revision) overriding system value values(990008,990002,990003,2);

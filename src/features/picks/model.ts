@@ -15,6 +15,8 @@ export type Game = {
   location: string;
   status?: "upcoming" | "live" | "final";
   lineFrozen?: boolean;
+  lineDeadline?: string;
+  correctionOpen?: boolean;
   lineUpdatedAt?: string;
   score?: {
     away: number;
@@ -43,8 +45,19 @@ export type Picks = {
   totals: TotalPick[];
   bestBet: TeamPick | null;
   suddenDeath: TeamPick | null;
+  secondSuddenDeath?: TeamPick;
   underdog: TeamPick | null;
 };
+
+// Preserve the original draft field for existing one-pick cards.
+export const sdSelections = (picks: Picks) =>
+  [picks.suddenDeath, picks.secondSuddenDeath].filter(
+    (pick): pick is TeamPick => Boolean(pick),
+  );
+
+export function sdFields(teams: TeamPick[]) {
+  return { suddenDeath: teams[0] ?? null, secondSuddenDeath: teams[1] };
+}
 
 export const EMPTY_PICKS: Picks = {
   ats: [],
@@ -134,12 +147,16 @@ export function toggleTotalPick(
   return picks.length < limit ? [...picks, next] : picks;
 }
 
-export function validationMessage(picks: Picks) {
+export function validationMessage(picks: Picks, sdCount = 1) {
   const missing = [
     picks.ats.length === 6 ? null : `${6 - picks.ats.length} ATS`,
     picks.totals.length === 3 ? null : `${3 - picks.totals.length} O/U`,
     picks.bestBet ? null : "Best Bet",
-    picks.suddenDeath ? null : "SD",
+    sdSelections(picks).length >= sdCount
+      ? null
+      : sdCount === 2
+        ? 2 - sdSelections(picks).length + " SD2"
+        : "SD",
     picks.underdog ? null : "Underdog",
   ].filter(Boolean);
 

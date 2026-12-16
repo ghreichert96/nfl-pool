@@ -41,10 +41,12 @@ export async function POST(request: Request) {
       throw new Error("ODDS_API_KEY is missing");
     const initialized =
       mode === "initialize" ? await ensureUpcomingWeek(admin) : null;
-    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const cutoff = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString();
     const { data: weeks, error } = await admin
       .from("pool_weeks")
-      .select("id, lines_frozen_at, lines_freeze_at")
+      .select(
+        "id, lines_frozen_at, lines_freeze_at, rolling_lines, games(line_lock_at)",
+      )
       .gte("lines_freeze_at", cutoff)
       .is("lines_frozen_at", null)
       .order("lines_freeze_at")
@@ -54,6 +56,21 @@ export async function POST(request: Request) {
     const results = [];
     let froze = false;
     for (const week of weeks ?? []) {
+      if (
+        week.rolling_lines &&
+        (mode === "finalize" ||
+          (week.games?.length &&
+            week.games.every(
+              (game: { line_lock_at: string }) =>
+                Date.parse(game.line_lock_at) <= Date.now(),
+            )))
+      )
+        continue;
+      if (
+        !week.rolling_lines &&
+        Date.parse(week.lines_freeze_at) < Date.now() - 86400000
+      )
+        continue;
       if (
         mode === "finalize" &&
         new Date(week.lines_freeze_at).getTime() > Date.now()

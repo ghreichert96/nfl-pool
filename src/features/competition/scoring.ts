@@ -4,6 +4,7 @@ export type ScoringGame = {
   id: number;
   weekId: number;
   weekNumber: number;
+  sdPickCount?: number;
   kickoffAt?: string;
   away: string;
   home: string;
@@ -186,17 +187,18 @@ export function calculateStandings(
     const active = standings.filter((standing) => !standing.eliminated);
     const deltas = new Map<number, number>();
     for (const standing of active) {
-      const sdPick = byEntry
-        .get(standing.entryId)
-        ?.find(
-          (pick) =>
-            pick.kind === "sudden_death" &&
-            gameMap.get(pick.gameId)?.weekId === weekId,
-        );
-      const game = sdPick ? gameMap.get(sdPick.gameId) : undefined;
+      const selections = (byEntry.get(standing.entryId) ?? []).filter(
+        (p) =>
+          p.kind === "sudden_death" && gameMap.get(p.gameId)?.weekId === weekId,
+      );
+      const required = weekGames[0].sdPickCount ?? 1;
+      const missed = Math.max(0, required - selections.length);
+      const lost = selections.filter(
+        (p) => pickOutcome(gameMap.get(p.gameId)!, p) === "loss",
+      ).length;
       deltas.set(
         standing.entryId,
-        !sdPick ? 1 : game && pickOutcome(game, sdPick) === "loss" ? 1 : 0,
+        Math.min(missed + lost, strikeLimit - standing.suddenDeathStrikes),
       );
     }
     const allWouldExit =
@@ -210,7 +212,8 @@ export function calculateStandings(
       const delta = allWouldExit ? 0 : (deltas.get(standing.entryId) ?? 0);
       const target = standingMap.get(standing.entryId)!;
       target.suddenDeathStrikes += delta;
-      if (delta) target.suddenDeathStrikeWeeks!.push(weekGames[0].weekNumber);
+      for (let i = 0; i < delta; i++)
+        target.suddenDeathStrikeWeeks!.push(weekGames[0].weekNumber);
       target.eliminated = target.suddenDeathStrikes >= strikeLimit;
     }
     if (

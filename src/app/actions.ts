@@ -1,6 +1,10 @@
 "use server";
 
-import { picksSchema, toSubmissionPicks } from "@/features/picks/submission";
+import {
+  fromSubmittedRows,
+  picksSchema,
+  toSubmissionPicks,
+} from "@/features/picks/submission";
 import type { Picks } from "@/features/picks/model";
 import { createClient } from "@/lib/supabase/server";
 
@@ -60,7 +64,7 @@ export async function submitWeeklyPicks(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.rpc("submit_weekly_picks", {
+  const { data: revision, error } = await supabase.rpc("submit_weekly_picks", {
     target_entry_id: parsedTarget.entryId,
     target_week_id: parsedTarget.weekId,
     new_picks: toSubmissionPicks(parsedPicks.data).map((pick) => ({
@@ -75,13 +79,33 @@ export async function submitWeeklyPicks(
     })),
   });
 
-  return error
-    ? {
-        ok: false as const,
-        message:
-          error.message === "Sudden Death entry is eliminated"
-            ? "SD is unavailable for this entry or contest. Reload to submit Main and Underdog picks."
-            : "Submission failed",
-      }
-    : { ok: true as const, message: "Picks submitted" };
+  if (error)
+    return {
+      ok: false as const,
+      message:
+        error.message === "Sudden Death entry is eliminated"
+          ? "SD is unavailable for this entry or contest. Reload to submit Main and Underdog picks."
+          : "Submission failed. Please try again.",
+    };
+
+  // The RPC retains prior locked picks and skips new ones after kickoff.
+  // Bind confirmation to this revision even if another tab submits meanwhile.
+  const { data, error: readError } = await supabase
+    .from("weekly_submissions")
+    .select("picks(game_id, kind, team, total_direction, is_best_bet)")
+    .eq("entry_id", parsedTarget.entryId)
+    .eq("week_id", parsedTarget.weekId)
+    .eq("revision", revision)
+    .single();
+  if (readError || !data?.picks)
+    return {
+      ok: false as const,
+      message:
+        "Could not verify your submission. Reload and check your saved picks.",
+    };
+  return {
+    ok: true as const,
+    message: "Picks submitted",
+    savedPicks: fromSubmittedRows(data.picks),
+  };
 }
