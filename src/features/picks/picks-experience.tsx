@@ -494,6 +494,7 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
   const sdTeam = selection?.team ?? favorite;
   const lockedControls: Array<{
     sd?: boolean;
+    direction?: "over" | "under";
     label: string;
     selected: boolean;
     result: "win" | "loss" | "tie" | undefined;
@@ -506,11 +507,13 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
     },
     {
       label: `O${game.total}`,
+      direction: "over" as const,
       selected: total?.direction === "over",
       result: standingForTotal(game, "over"),
     },
     {
       label: `U${game.total}`,
+      direction: "under" as const,
       selected: total?.direction === "under",
       result: standingForTotal(game, "under"),
     },
@@ -531,7 +534,9 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
     <div
       className={`flex h-full min-w-0 flex-col items-center text-center ${locked ? "" : "justify-between py-0.5"}`}
     >
-      <div className="flex min-h-5 max-w-full items-center gap-1">
+      <div
+        className={`flex min-h-6 max-w-full items-center gap-1.5 ${locked ? "max-[400px]:gap-0.5" : "max-[400px]:gap-1"}`}
+      >
         <span
           className={`${badgeColorClass(game.badge)} rounded px-1.5 py-0.5 text-[9px] font-black`}
         >
@@ -542,7 +547,7 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
             <LockIcon locked={lineLocked} />
           </PregameLineLock>
         ) : (
-          <span className="inline-grid size-5 place-items-center">
+          <span className="inline-grid size-6 place-items-center">
             <LockIcon locked={lineLocked} />
           </span>
         )}
@@ -570,6 +575,9 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
                 >
                   <span className="inline-flex items-center gap-0.5">
                     {pick.label}
+                    {pick.direction && (
+                      <Move game={game} side={pick.direction} />
+                    )}
                     {status === "final" && !pick.selected && (
                       <ResultMark result={pick.result} />
                     )}
@@ -615,11 +623,13 @@ function CompactFinalInfo({ game, picks }: { game: Game; picks: Picks }) {
     },
     {
       label: `O${game.total}`,
+      direction: "over" as const,
       selected: total?.direction === "over",
       result: standingForTotal(game, "over"),
     },
     {
       label: `U${game.total}`,
+      direction: "under" as const,
       selected: total?.direction === "under",
       result: standingForTotal(game, "under"),
     },
@@ -634,7 +644,7 @@ function CompactFinalInfo({ game, picks }: { game: Game; picks: Picks }) {
 
   return (
     <div className="grid min-w-0 gap-1">
-      <div className="flex min-w-0 items-center justify-center gap-1">
+      <div className="flex min-w-0 items-center justify-center gap-1.5 px-6 max-[430px]:gap-0.5 max-[365px]:[&>button]:size-5">
         <span
           className={`${badgeColorClass(game.badge)} rounded px-1 py-0.5 text-[8px] font-black`}
         >
@@ -644,7 +654,7 @@ function CompactFinalInfo({ game, picks }: { game: Game; picks: Picks }) {
           <LockIcon locked />
         </span>
         <LineHistory game={game} />
-        <strong className="truncate text-[10px] font-black uppercase text-amber-300">
+        <strong className="whitespace-nowrap text-[10px] max-[430px]:text-[8px] max-[365px]:tracking-tight font-black uppercase text-amber-300">
           {game.away.abbreviation} {game.score?.away ?? 0},{" "}
           {game.home.abbreviation} {game.score?.home ?? 0} F
         </strong>
@@ -660,6 +670,7 @@ function CompactFinalInfo({ game, picks }: { game: Game; picks: Picks }) {
             >
               <span className="inline-flex items-center gap-0.5">
                 {pick.label}
+                {pick.direction && <Move game={game} side={pick.direction} />}
                 {!pick.selected && <ResultMark result={pick.result} />}
               </span>
             </span>
@@ -829,7 +840,7 @@ function GameRow({
     </div>
   );
   const finalInfo = (info: React.ReactNode) => (
-    <div className="relative h-full min-w-0 pt-3.5">
+    <div className="relative h-full min-w-0">
       <button
         type="button"
         aria-label={
@@ -837,7 +848,7 @@ function GameRow({
         }
         aria-expanded={!finalCollapsed}
         onClick={() => setFinalCollapsed((current) => !current)}
-        className="absolute -top-[7px] left-1/2 z-10 grid h-5 w-9 -translate-x-1/2 place-items-center rounded-b-md border border-slate-600 bg-slate-950 text-slate-200 shadow-md focus-visible:outline-2"
+        className="absolute -top-[7px] right-0 z-20 grid h-6 w-6 sm:w-8 place-items-center rounded-b-md border border-slate-600 bg-slate-950 text-slate-200 shadow-md focus-visible:outline-2"
       >
         <svg
           aria-hidden="true"
@@ -889,8 +900,8 @@ function GameRow({
       );
     };
     return (
-      <article className="game-card game-card-final relative rounded-xl border p-1.5">
-        <div className="grid grid-cols-[72px_minmax(100px,1fr)_72px] max-[375px]:grid-cols-[min(16vw,60px)_minmax(0,1fr)_min(16vw,60px)] items-center gap-0.5">
+      <article className="game-card game-card-final max-[380px]:-mx-2 relative rounded-xl border p-1.5">
+        <div className="grid grid-cols-[min(18vw,72px)_minmax(0,1fr)_min(18vw,72px)] max-[365px]:grid-cols-[48px_minmax(0,1fr)_48px] items-center gap-0.5">
           {compactTeam(game.away.abbreviation)}
           {finalInfo(<CompactFinalInfo game={game} picks={picks} />)}
           {compactTeam(game.home.abbreviation)}
@@ -901,9 +912,9 @@ function GameRow({
 
   return (
     <article
-      className={`game-card relative rounded-xl border p-1.5 ${game.status === "live" ? "game-card-live" : ""} ${game.status === "final" ? "game-card-final" : ""}`}
+      className={`game-card relative rounded-xl border p-1.5 ${game.status === "live" ? "game-card-live" : ""} ${game.status === "final" ? "game-card-final max-[380px]:-mx-2" : ""}`}
     >
-      <div className="grid grid-cols-[72px_minmax(100px,1fr)_72px] max-[375px]:grid-cols-[min(16vw,60px)_minmax(0,1fr)_min(16vw,60px)] items-center gap-0.5">
+      <div className="grid grid-cols-[min(18vw,72px)_minmax(0,1fr)_min(18vw,72px)] max-[365px]:grid-cols-[48px_minmax(0,1fr)_48px] items-center gap-0.5">
         <TeamToggle
           game={game}
           team={game.away.abbreviation}

@@ -7,7 +7,11 @@ import { redirect } from "next/navigation";
 import { MatchupPicksProvider } from "@/components/matchup-picks";
 import { canShowMatchupPicks } from "@/features/picks/matchup-picks";
 import { PageShell } from "@/components/page-shell";
-import { deriveGameResult, type Game } from "@/features/picks/model";
+import {
+  deriveGameResult,
+  MOVEMENT_WINDOW_MS,
+  type Game,
+} from "@/features/picks/model";
 import { PicksExperience } from "@/features/picks/picks-experience";
 import { fromSubmittedRows, picksSchema } from "@/features/picks/submission";
 import { selectPoolWeek } from "@/lib/pool-weeks";
@@ -249,9 +253,11 @@ export default async function Home({
   });
   const nextDeadline = Math.min(
     nextOddsCheck(now),
-    ...(history ?? [])
-      .map((h) => Date.parse(h.created_at) + 86400000)
-      .filter((t) => t > now),
+    ...games.flatMap((game) =>
+      (game.history ?? [])
+        .map((point) => point.at + MOVEMENT_WINDOW_MS)
+        .filter((t) => t > now && t < (game.kickoffAt ?? Infinity)),
+    ),
     ...(gameRows ?? [])
       .flatMap((game) => [
         Date.parse(game.kickoff_at),

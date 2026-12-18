@@ -1,3 +1,4 @@
+export const MOVEMENT_WINDOW_MS = 36 * 60 * 60 * 1000;
 export type LinePoint = { at: number; spread: number; total: number };
 export type Team = {
   abbreviation: string;
