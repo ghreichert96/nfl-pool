@@ -2,37 +2,6 @@ import { CompactPageHeader } from "@/components/compact-page-header";
 import { PageShell } from "@/components/page-shell";
 import { getPoolContext } from "@/lib/pool-context";
 
-const defaults = [
-  {
-    section_key: "lines_deadlines",
-    title: "Deadlines",
-    summary: "Line freeze, pick lock, and public reveal times.",
-    detail:
-      "Week 15 onward: Spreads and totals lock 1 hour before each kickoff\nCorrections: Commissioner only, with a logged reason before kickoff\nPicks: Game kickoff\nVisibility: Picks and Most Picked reveal after kickoff",
-  },
-  {
-    section_key: "weekly_card",
-    title: "Main pool",
-    summary: "6 ATS + 3 O/U = 10 weekly decisions.",
-    detail:
-      "ATS: 6 picks against the frozen spread\nBest Bet: 1 ATS pick counts twice\nO/U: 3 game totals\nMissing: Loss for each empty decision\nPush: Tie",
-  },
-  {
-    section_key: "sudden_death",
-    title: "Side pools",
-    summary: "Sudden Death and Underdog · $200 each.",
-    detail:
-      "Sudden Death: 1 outright winner weekly; 2 strikes eliminates\nSD loss/missing: 1 strike\nSD tie: No strike\nSD reuse: Team unavailable after lock\nUnderdog: Outright win earns frozen positive spread\nUD tie/loss/missing: 0 points",
-  },
-  {
-    section_key: "scoring",
-    title: "Payouts",
-    summary: "Main ±$350 · Side pools $200 · Playoffs $20/entry.",
-    detail:
-      "Main: +$350 to −$350; middle rank $0\nTies: Average occupied rank slots\nSD / UD: $200 each; funded evenly by non-winners\nPlayoffs: 100 points; $20/entry; 1st/2nd/3rd paid\nSettlement: After season via Venmo or Zelle",
-  },
-];
-
 export default async function RulesPage() {
   const { supabase, entry, isCommissioner } = await getPoolContext();
   const [{ data: payoutRows }, { data: season }, { data: contests }] =
@@ -40,7 +9,8 @@ export default async function RulesPage() {
       entry
         ? supabase
             .from("payout_schedules")
-            .select("amount")
+            .select("rank,amount")
+            .order("rank")
             .eq("season_id", entry.season_id)
         : Promise.resolve({ data: [] }),
       entry
@@ -62,90 +32,154 @@ export default async function RulesPage() {
   const sd = Number(season?.sd_pot ?? 225);
   const ud = Number(season?.ud_pot ?? 225);
   const amounts = (payoutRows ?? []).map((row) => Number(row.amount));
-  const payoutRange = amounts.length
-    ? `${formatMoney(Math.max(...amounts))} to ${formatMoney(Math.min(...amounts))}`
-    : "+$350 to −$350";
-
-  const displayedSections = defaults.map((section) => {
-    if (section.section_key === "sudden_death")
-      return {
-        ...section,
-        title: "SD1, SD2 and UD",
-        summary: `SD1 $${sd} · SD2 $${sd2?.pot ?? 225} · UD $${ud}.`,
-        detail: `SD1: Complete through Week 7; results and payouts preserved\nSD2: Starts Week ${sd2?.start_week ?? 8}; all existing entries; fresh strikes and all teams available\nSD2 strikes: ${sd2?.strike_limit ?? 2} strikes eliminates\nSD2 through Week 14: One outright winner weekly\nWeeks 15–18: Two unused teams in different games. Submit separately or together. Each locks at kickoff.\nSD loss/missing: One strike per pick. Two misses can eliminate you in one week. Ties add none.\nSD reuse: No team reuse within the same contest; SD1 teams may be used in SD2\nField reprieve: If everyone remaining would be eliminated, no strikes that week\nCompletion: Last survivor after a final weekly slate wins; multiple survivors after Week 18 split\nSD2 funding: Winners share $${sd2?.pot ?? 225}; non-winners share the cost; everyone tied pays $0\nUD: Outright win earns frozen positive spread; tie/loss/missing earns 0`,
-      };
-    if (section.section_key === "scoring")
-      return {
-        ...section,
-        summary: `Main ${payoutRange} · SD1 $${sd} · SD2 $${sd2?.pot ?? 225} · UD $${ud}.`,
-        detail: `Main: ${payoutRange}\nTies: Average occupied rank slots\nSD1: $${sd} combined; final after Week 7\nSD2: $${sd2?.pot ?? 225} combined; split among winners\nUnderdog: $${ud} combined; split among winners\nSide pool costs: Shared evenly by non-winners; everyone tied pays $0\nPlayoffs: 100 points; $20/entry; 1st/2nd/3rd paid\nSettlement: After season via Venmo or Zelle`,
-      };
-    return section;
-  });
-
+  const high = amounts.length ? Math.max(...amounts) : 350;
+  const low = amounts.length ? Math.min(...amounts) : -350;
+  const pools = [
+    [
+      "SD1",
+      "$" + sd,
+      "Complete · Week 7",
+      "One outright winner per week. SD1 results are final. All teams became available again for SD2.",
+    ],
+    [
+      "SD2",
+      "$" + (sd2?.pot ?? 225),
+      "2 unused teams per week · Weeks 15–18",
+      <>
+        Weeks {sd2?.start_week ?? 8}–14 required one pick. Now pick two distinct
+        teams, together or separately. You can take both opponents. Hold SD to
+        flip teams, then tap to select. Both count as used.
+        <br />
+        <br />
+        Each loss or missing pick adds one strike. Ties add none.{" "}
+        {sd2?.strike_limit ?? 2} strikes eliminate you. If everyone left would
+        be eliminated, nobody takes a strike that week. The last survivor after
+        a completed week wins. Survivors after Week 18 split the pot.
+      </>,
+    ],
+    [
+      "UD",
+      "$" + ud,
+      "1 underdog per week",
+      "An outright win earns the locked spread in points. A tie, loss or missing pick earns zero.",
+    ],
+    [
+      "Playoffs",
+      "$20 / entry",
+      "100 points · Top 3 paid",
+      "First, second and third place share the playoff pot.",
+    ],
+  ] as const;
   return (
     <PageShell
       entryCode={entry?.entry_code}
       isCommissioner={isCommissioner}
       compact
     >
-      <div className="pb-3 sm:pb-5">
-        <CompactPageHeader sticky title="Rules" className="mb-3" />
-        <div className="space-y-2">
-          {displayedSections.map((section, index) => (
-            <details
-              key={section.section_key}
-              open={index === 0}
-              className="game-card group overflow-hidden rounded-xl border"
-            >
-              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-3 py-2">
-                <span className="grid size-6 shrink-0 place-items-center rounded bg-slate-800 text-[9px] font-black text-slate-400">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-sm font-black">{section.title}</h2>
-                  <p className="mt-0.5 text-xs leading-4 text-slate-300">
-                    {section.summary}
-                  </p>
+      <CompactPageHeader sticky title="Rules" className="mb-3" />
+      <div className="mx-auto max-w-2xl space-y-3 pb-5 text-xs leading-5 tabular-nums">
+        <section className="game-card rounded-xl border p-3">
+          <h2 className="flex items-baseline justify-between text-base font-black">
+            Main pool{" "}
+            <span className="text-xs text-amber-300">
+              9 picks · 10 points weekly
+            </span>
+          </h2>
+          <table className="mt-2 w-full text-right">
+            <thead className="text-slate-400">
+              <tr>
+                <th className="text-left">Weekly card</th>
+                <th>Picks</th>
+                <th>Value</th>
+                <th>Points</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                ["ATS", 5, 1],
+                ["ATS · Best Bet", 1, 2],
+                ["Over / Under", 3, 1],
+              ].map(([label, n, v]) => (
+                <tr className="border-t border-slate-700" key={label}>
+                  <th className="py-1 text-left">{label}</th>
+                  <td>{n}</td>
+                  <td>×{v}</td>
+                  <td className="font-bold">{Number(n) * Number(v)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-slate-400">
+            Missing picks count as losses. Pushes count as ties.
+          </p>
+          <h3 className="mt-3 font-bold">Regular-season payout</h3>
+          <div className="flex items-center gap-2 font-black">
+            <span className="text-emerald-400">{formatMoney(high)}</span>
+            <span className="h-px flex-1 bg-gradient-to-r from-emerald-400 to-slate-600" />
+            $0
+            <span className="h-px flex-1 bg-gradient-to-r from-slate-600 to-red-400" />
+            <span className="text-red-400">{formatMoney(low)}</span>
+          </div>
+          <details>
+            <summary className="cursor-pointer py-1 text-slate-300">
+              Payouts by rank
+            </summary>
+            Tied entries average the payouts for the ranks they occupy.
+            <div className="mt-1 grid grid-cols-2 gap-x-5">
+              {payoutRows?.map((row) => (
+                <div
+                  key={row.rank}
+                  className="flex justify-between border-t border-slate-800 py-1"
+                >
+                  <span>#{row.rank}</span>
+                  <strong>{formatMoney(Number(row.amount))}</strong>
                 </div>
-                <span className="text-lg text-slate-500 transition-transform group-open:rotate-45">
-                  +
-                </span>
+              ))}
+            </div>
+          </details>
+        </section>
+        <section className="game-card rounded-xl border p-3">
+          <h2 className="text-base font-black">Side pools</h2>
+          {pools.map(([label, pot, summary, detail]) => (
+            <details key={label} className="border-b border-slate-700 py-2">
+              <summary className="cursor-pointer">
+                <b>{label}</b>
+                <strong className="float-right text-amber-300">{pot}</strong>
+                <span className="block text-slate-300">{summary}</span>
               </summary>
-              <div className="border-t border-slate-800 px-3 py-3">
-                {section.section_key === "scoring" && (
-                  <p className="mb-2 rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-slate-200">
-                    Current Main scale: <strong>{payoutRange}</strong>
-                  </p>
-                )}
-                <table className="pool-table w-full table-fixed text-left text-sm text-slate-200">
-                  <tbody>
-                    {section.detail
-                      .split("\n")
-                      .filter(Boolean)
-                      .map((line: string) => {
-                        const [label, ...detail] = line.split(":");
-                        return (
-                          <tr key={line} className="border-t border-slate-800">
-                            <th className="w-[42%] py-2 pr-2 align-top text-xs font-black text-slate-100">
-                              {label}
-                            </th>
-                            <td className="py-2 align-top">
-                              {detail.join(":").trim()}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
+              <p className="pt-2">{detail}</p>
             </details>
           ))}
-        </div>
-        <p className="mt-3 text-center text-[9px] text-slate-500">
-          Commissioner rulings resolve corrections, postponements, and unusual
-          schedule conditions.
-        </p>
+          <p className="mt-2 text-slate-400">
+            SD and UD winners split each pot. Non-winners split the cost. If
+            everyone ties, nobody pays. Settle after the season via Venmo or
+            Zelle.
+          </p>
+        </section>
+        <section className="game-card rounded-xl border p-3">
+          <h2 className="mb-2 text-base font-black">Weekly schedule · ET</h2>
+          <dl>
+            {[
+              ["Sunday noon", "Next week opens"],
+              ["Midnight & noon", "Open lines refresh daily"],
+              ["1 hour before kickoff", "Lines lock"],
+              ["Kickoff", "Picks lock and become public"],
+            ].map(([time, event]) => (
+              <div
+                key={time}
+                className="grid grid-cols-[44%_1fr] border-t border-slate-700 py-1"
+              >
+                <dt className="font-bold">{time}</dt>
+                <dd>{event}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-2">
+            All picks use the locked line. A 1 PM game locks at noon before the
+            refresh. Only the commissioner can correct a locked line before
+            kickoff, with a logged reason.
+          </p>
+        </section>
       </div>
     </PageShell>
   );

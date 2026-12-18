@@ -80,9 +80,9 @@ tables and scoring behavior remain code-controlled.
 | Job                             | Schedule                                                           | Scheduler         |
 | ------------------------------- | ------------------------------------------------------------------ | ----------------- |
 | Initialize upcoming week        | Sunday noon                                                        | Supabase Cron     |
-| Refresh open odds               | 2 a.m., noon and 8 p.m. while rolling lines are open               | Supabase Cron     |
+| Refresh open odds               | Midnight and noon daily                                            | Supabase Cron     |
 | Default week rollover           | Tuesday 2 a.m.                                                     | Application clock |
-| Final refresh attempt           | Two minutes before each game’s line lock                           | Supabase Cron     |
+| Line lock                       | One hour before each kickoff, before any simultaneous refresh      | Database clock    |
 | ESPN live scores/status         | Every 2 minutes while games are eligible                           | Supabase Cron     |
 | Final-score validation          | After each slate; eligibility checked hourly at :01, :16, :31, :46 | Supabase Cron     |
 | Unresolved-score reconciliation | Midnight Monday night / Tuesday morning                            | Supabase Cron     |

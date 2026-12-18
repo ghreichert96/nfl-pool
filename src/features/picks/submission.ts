@@ -25,10 +25,8 @@ export const picksSchema = z
   .refine(
     (p) =>
       !p.secondSuddenDeath ||
-      (p.suddenDeath &&
-        p.suddenDeath.gameId !== p.secondSuddenDeath.gameId &&
-        p.suddenDeath.team !== p.secondSuddenDeath.team),
-    "Choose different SD teams in different games",
+      (p.suddenDeath && p.suddenDeath.team !== p.secondSuddenDeath.team),
+    "Choose different SD teams",
   );
 
 export type SubmissionPick = {

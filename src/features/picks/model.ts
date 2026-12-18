@@ -1,3 +1,4 @@
+export type LinePoint = { at: number; spread: number; total: number };
 export type Team = {
   abbreviation: string;
   name: string;
@@ -15,7 +16,9 @@ export type Game = {
   location: string;
   status?: "upcoming" | "live" | "final";
   lineFrozen?: boolean;
-  lineDeadline?: string;
+  history?: LinePoint[];
+  asOf?: number;
+  kickoffAt?: number;
   correctionOpen?: boolean;
   lineUpdatedAt?: string;
   score?: {

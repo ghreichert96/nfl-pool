@@ -1,5 +1,11 @@
-import { cleanup, render, screen, fireEvent } from "@testing-library/react";
-import { afterEach, it, expect } from "vitest";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+} from "@testing-library/react";
+import { vi, afterEach, it, expect } from "vitest";
 import { PicksExperience } from "./picks-experience";
 import { MOCK_GAMES } from "./mock-games";
 import { EMPTY_PICKS, sdSelections } from "./model";
@@ -42,7 +48,7 @@ it("retains the submitted team at kickoff while changing the open game", () => {
       ...full,
       secondSuddenDeath: { ...first, team: "MIA" },
     }).success,
-  ).toBe(false);
+  ).toBe(true);
   expect(
     picksSchema.safeParse({
       ...full,
@@ -137,4 +143,37 @@ it("reveals the early game and conceals the other selection", () => {
       2,
     ).slice(-2),
   ).toEqual([p, "hidden"]);
+});
+
+it("holds to flip, selects both opponents and clears only the visible team", () => {
+  vi.useFakeTimers();
+  try {
+    render(
+      <PicksExperience
+        games={MOCK_GAMES}
+        sdCount={2}
+        sdLabel="SD2"
+        persistDraft={false}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "SD2 LAR" });
+    fireEvent.click(button);
+    fireEvent.pointerDown(button, { pointerId: 1 });
+    act(() => vi.advanceTimersByTime(650));
+    fireEvent.pointerUp(button);
+    fireEvent.click(button);
+    expect(button).toHaveAccessibleName("SD2 SF");
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("SD2 1/2")).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(button).toHaveTextContent("2/2");
+    fireEvent.keyDown(button, { key: "ArrowUp" });
+    act(() => vi.advanceTimersByTime(450));
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(button);
+    expect(screen.getByLabelText("SF SD2")).toBeInTheDocument();
+    expect(screen.getByText("SD2 1/2")).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });

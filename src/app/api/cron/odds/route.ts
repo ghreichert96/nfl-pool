@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { hasScheduledQuota, sharedOdds } from "@/lib/odds/shared-fetch";
 import { ingestOdds } from "@/lib/odds/ingest";
 import { ensureUpcomingWeek } from "@/lib/odds/upcoming-week";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
   const slot = slotId
     ? await admin
         .rpc("claim_odds_slot", { target_slot_id: Number(slotId) })
-        .maybeSingle<{ id: number; mode: string }>()
+        .maybeSingle<{ id: number; mode: string; expected_at: string }>()
     : null;
   if (slot?.error)
     return NextResponse.json(
@@ -39,6 +40,23 @@ export async function POST(request: Request) {
   try {
     if (!apiKey && mode !== "finalize")
       throw new Error("ODDS_API_KEY is missing");
+    const deadline = slot?.data
+      ? Date.parse(slot.data.expected_at) + 300000
+      : Infinity;
+    if (slot?.data) {
+      const { data: quota, error } = await admin
+        .from("odds_ingestion_runs")
+        .select("quota_remaining,requested_at")
+        .not("quota_remaining", "is", null)
+        .order("requested_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      if (!hasScheduledQuota(quota, new Date()))
+        throw new Error(
+          "Automatic odds paused to reserve 50 credits for manual updates",
+        );
+    }
     const initialized =
       mode === "initialize" ? await ensureUpcomingWeek(admin) : null;
     const cutoff = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString();
@@ -55,7 +73,7 @@ export async function POST(request: Request) {
       throw new Error(`Could not select active odds weeks: ${error.message}`);
     const results = [];
     let froze = false;
-    for (const week of weeks ?? []) {
+    const active = (weeks ?? []).filter((week) => {
       if (
         week.rolling_lines &&
         (mode === "finalize" ||
@@ -65,21 +83,31 @@ export async function POST(request: Request) {
                 Date.parse(game.line_lock_at) <= Date.now(),
             )))
       )
-        continue;
+        return false;
       if (
         !week.rolling_lines &&
         Date.parse(week.lines_freeze_at) < Date.now() - 86400000
       )
-        continue;
+        return false;
       if (
         mode === "finalize" &&
         new Date(week.lines_freeze_at).getTime() > Date.now()
       )
-        continue;
+        return false;
+      return true;
+    });
+    const loadOdds = sharedOdds(
+      apiKey ?? "",
+      active.map((week) => week.lines_freeze_at),
+      deadline,
+    );
+    for (const week of active) {
       const result = await ingestOdds({
         admin,
         apiKey: apiKey ?? "",
         weekId: week.id,
+        loadOdds,
+        deadline,
         triggerSource: "scheduled",
         finalize: mode === "finalize",
       });

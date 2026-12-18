@@ -60,3 +60,18 @@ function easternParts(date: Date) {
     minute: Number(parts.minute),
   };
 }
+
+// Revalidate after the normal pull and again when its five-minute window ends.
+export function nextOddsCheck(now: number) {
+  const { year, month, day } = easternParts(new Date(now));
+  for (const offset of [0, 1]) {
+    const date = new Date(Date.UTC(year, month - 1, day + offset))
+      .toISOString()
+      .slice(0, 10);
+    for (const time of ["00:01", "00:05", "12:01", "12:05"]) {
+      const check = Date.parse(easternLocalToIso(date + "T" + time));
+      if (check > now) return check;
+    }
+  }
+  return Infinity;
+}

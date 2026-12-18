@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { oddsWindow } from "./shared-fetch";
 import { preferredLine } from "./consensus";
 import { fetchNflOdds } from "./provider";
 
@@ -53,6 +54,8 @@ export async function ingestOdds({
   requestedBy = null,
   triggerSource,
   finalize = false,
+  loadOdds,
+  deadline = Infinity,
 }: {
   admin: SupabaseClient;
   apiKey: string;
@@ -60,6 +63,8 @@ export async function ingestOdds({
   requestedBy?: string | null;
   triggerSource: "scheduled" | "commissioner";
   finalize?: boolean;
+  loadOdds?: (anchor: string) => ReturnType<typeof fetchNflOdds>;
+  deadline?: number;
 }) {
   const lease = crypto.randomUUID();
   const claimed = await admin.rpc("claim_odds_lease", {
@@ -97,16 +102,17 @@ export async function ingestOdds({
       .eq("id", weekId)
       .single();
     if (week.error) throw week.error;
-    const freezeAt = Date.parse(week.data.lines_freeze_at);
+    const anchor = week.data.lines_freeze_at;
+    const window = oddsWindow(anchor);
     try {
       if (!apiKey)
         throw new Error("ODDS_API_KEY is missing; last saved lines retained");
-      const response = await fetchNflOdds(apiKey, {
-        from: new Date(
-          Math.max(Date.now(), freezeAt - 66 * 3600000),
-        ).toISOString(),
-        to: new Date(freezeAt + 102 * 3600000 - 1).toISOString(),
-      });
+      const response = loadOdds
+        ? await loadOdds(anchor)
+        : await fetchNflOdds(apiKey, {
+            from: new Date(window.from).toISOString(),
+            to: new Date(window.to).toISOString(),
+          });
       received = response.events.length;
       quotaRemaining = response.quota.remaining;
       quotaUsed = response.quota.used;
@@ -248,6 +254,10 @@ export async function ingestOdds({
       }
     } catch (error) {
       failures.push(ingestionError(error));
+    }
+    if (Date.now() >= deadline) {
+      observations.length = 0;
+      failures.push("Odds refresh window expired. Saved lines retained.");
     }
     // Even a failed final fetch must lock the last saved lines at the deadline.
     const applied = await admin.rpc("apply_odds_lines", {

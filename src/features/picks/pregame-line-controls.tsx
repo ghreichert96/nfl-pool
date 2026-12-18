@@ -28,7 +28,7 @@ export function PregameLineLock({
         type="button"
         aria-label={`${locked ? "Unlock" : "Lock"} lines for ${matchup}`}
         title={locked ? "Unlock lines" : "Lock lines"}
-        className="control-raised inline-grid size-6 place-items-center rounded border"
+        className="inline-grid size-5 place-items-center focus-visible:outline-2"
         disabled={pending}
         onClick={() => {
           setError("");

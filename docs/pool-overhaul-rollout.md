@@ -11,9 +11,9 @@
 ## Entrant schedule (Eastern)
 
 - Upcoming week opens Sunday at noon.
-- Lines refresh Sunday at 8 PM, then Monday–Thursday at 2 AM, noon and 8 PM.
-- Thursday 8 PM is the final refresh and line lock. If the provider fails, the last saved values lock and the commissioner sees a warning. Missing lines remain missing.
-- Early/irregular games keep their earlier line deadline, one hour before kickoff. Picks lock at kickoff.
+- Open lines refresh at midnight and noon daily, sharing one provider call across active weeks.
+- Failed slots retain saved values until the next scheduled update. Automatic pulls reserve 50 credits.
+- Each game locks its lines one hour before kickoff. Locks take precedence over refreshes. Picks lock at kickoff.
 - The default week changes Tuesday at 2 AM.
 - ESPN scores poll every two minutes while a game needs updates; finals rescore immediately. There are no automatic Odds API score checks.
 

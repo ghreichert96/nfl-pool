@@ -42,14 +42,15 @@ export default async function ActivityPage() {
   ]);
   if (slotError || runError || auditError || scoreError)
     throw slotError || runError || auditError || scoreError;
+  // eslint-disable-next-line react-hooks/purity -- request-time status for unattended cron failures
+  const expiredBefore = Date.now() - 300000;
   return (
     <PageShell isCommissioner>
       <h1 className="mb-3 font-black">Activity Log</h1>
       <p className="mb-3 text-xs text-slate-400">
-        Sunday noon ET initializes the next week. From Week 15, open lines
-        refresh at 2 AM, noon and 8 PM ET, with a final attempt two minutes
-        before each lock. Each game keeps its last saved lines one hour before
-        kickoff.
+        Open lines refresh at midnight and noon ET. Sunday noon also opens the
+        next week. Lines lock one hour before kickoff, ahead of any simultaneous
+        refresh.
       </p>
       <section className="game-card mb-3 rounded-lg border p-3">
         <h2 className="mb-2 font-bold">ESPN score updates</h2>
@@ -87,7 +88,8 @@ export default async function ActivityPage() {
                 key={slot.id}
                 className={
                   slot.error_message ||
-                  (!slot.completed_at && slot.attempts >= 3)
+                  (!slot.completed_at &&
+                    Date.parse(slot.expected_at) <= expiredBefore)
                     ? "text-red-400"
                     : ""
                 }
@@ -106,9 +108,9 @@ export default async function ActivityPage() {
                   {slot.error_message ??
                     (slot.completed_at
                       ? "Complete"
-                      : slot.attempts >= 3
-                        ? "No successful response after three attempts"
-                        : `${slot.attempts}/3 attempts`)}
+                      : Date.parse(slot.expected_at) <= expiredBefore
+                        ? "Window closed without a response"
+                        : "Pending")}
                 </td>
               </tr>
             ))}

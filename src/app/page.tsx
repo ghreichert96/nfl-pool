@@ -1,3 +1,4 @@
+import { nextOddsCheck } from "@/lib/eastern-time";
 import { loadSdEligibility } from "@/features/picks/sd-eligibility";
 import { scoreFreshness as getScoreFreshness } from "@/lib/scores/freshness";
 import Link from "next/link";
@@ -110,6 +111,7 @@ export default async function Home({
     { data: comment },
     { data: latestSubmission, error: submissionError },
     sdEligibility,
+    { data: history, error: historyError },
   ] = await Promise.all([
     supabase
       .from("games")
@@ -142,7 +144,16 @@ export default async function Home({
       .limit(1)
       .maybeSingle(),
     loadSdEligibility(supabase, entry.id, week.id),
+    supabase
+      .from("line_audit_events")
+      .select("game_id,created_at,new_away_spread,new_total")
+      .eq("week_id", week.id)
+      .eq("event_type", "line_changed")
+      .order("created_at")
+      .order("id"),
   ]);
+  if (historyError)
+    console.error("Line history unavailable", historyError.code);
   const suddenDeathEliminated = sdEligibility.unavailable;
   if (submissionError) throw submissionError;
   const submittedRows = latestSubmission?.picks ?? [];
@@ -200,14 +211,21 @@ export default async function Home({
         row.line_lock_override === true ||
         Date.parse(row.line_lock_at) <= now ||
         Boolean(week.lines_frozen_at),
-      correctionOpen: Boolean(commissioner) && row.line_lock_override === false,
-      lineDeadline:
-        new Date(row.line_lock_at).toLocaleString("en-US", {
-          timeZone: "America/New_York",
-          weekday: "short",
-          hour: "numeric",
-          minute: "2-digit",
-        }) + " ET",
+      correctionOpen: status === "upcoming" && row.line_lock_override === false,
+      asOf: now,
+      kickoffAt: Date.parse(row.kickoff_at),
+      history: (history ?? [])
+        .filter(
+          (h) =>
+            h.game_id === row.id &&
+            h.new_away_spread != null &&
+            h.new_total != null,
+        )
+        .map((h) => ({
+          at: Date.parse(h.created_at),
+          spread: Number(h.new_away_spread),
+          total: Number(h.new_total),
+        })),
       lineUpdatedAt:
         commissioner && status === "upcoming" && row.status === "scheduled"
           ? line.updated_at
@@ -230,6 +248,10 @@ export default async function Home({
     return [mappedGame];
   });
   const nextDeadline = Math.min(
+    nextOddsCheck(now),
+    ...(history ?? [])
+      .map((h) => Date.parse(h.created_at) + 86400000)
+      .filter((t) => t > now),
     ...(gameRows ?? [])
       .flatMap((game) => [
         Date.parse(game.kickoff_at),
@@ -304,7 +326,7 @@ export default async function Home({
           }))}
           linesFrozen={
             games.length > 0
-              ? games.every((game) => game.lineFrozen)
+              ? games.every((game) => game.lineFrozen && !game.correctionOpen)
               : Boolean(week.lines_frozen_at)
           }
           scoreFreshness={scoreFreshness}

@@ -20,6 +20,7 @@ import {
   PREVIEW_MINIMIZED_KEY,
 } from "@/components/profile-preferences";
 import { createClient } from "../../lib/supabase/client";
+import { LineHistory, Move } from "./line-history";
 import { PregameLineEditor, PregameLineLock } from "./pregame-line-controls";
 import { preserveLockedPicks, toSubmissionPicks } from "./submission";
 
@@ -60,7 +61,10 @@ function serializePicks(picks: Picks) {
     ),
     bestBet: picks.bestBet,
     ...sdFields(
-      sdSelections(picks).sort((a, b) => a.gameId.localeCompare(b.gameId)),
+      sdSelections(picks).sort(
+        (a, b) =>
+          a.gameId.localeCompare(b.gameId) || a.team.localeCompare(b.team),
+      ),
     ),
     underdog: picks.underdog,
   });
@@ -295,7 +299,7 @@ function LockIcon({ locked }: { locked: boolean }) {
     <svg
       aria-label="Locked"
       viewBox="0 0 24 24"
-      className="size-4"
+      className="size-4 text-white"
       fill="none"
       stroke="currentColor"
       strokeWidth="2.5"
@@ -307,7 +311,7 @@ function LockIcon({ locked }: { locked: boolean }) {
     <svg
       aria-label="Unlocked"
       viewBox="0 0 24 24"
-      className="size-4"
+      className="size-4 text-amber-300"
       fill="none"
       stroke="currentColor"
       strokeWidth="2.5"
@@ -391,6 +395,10 @@ function TeamToggle({
           />
           <span className="mt-1 leading-none">
             {formatSpread(spreadFor(game, team))}
+            <Move
+              game={game}
+              side={team === game.away.abbreviation ? "away" : "home"}
+            />
           </span>
         </span>
         {status === "final" && !selected && (
@@ -447,6 +455,22 @@ function SmallToggle({
   );
 }
 
+function PairedSd({ game, sameGame }: { game: Game; sameGame: TeamPick[] }) {
+  const sdLabel = useContext(SdLabelContext);
+  return (
+    <span aria-label="Both SD teams selected" className="grid gap-px">
+      {sameGame.map(({ team }) => (
+        <span
+          key={team}
+          className={`rounded-sm border text-center text-[8px] font-black ${lockedControlClass(game.status ?? "final", true, standingForTeam(game, team, "side"))}`}
+        >
+          {team}·{sdLabel}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
   const sdLabel = useContext(SdLabelContext);
   const status = game.status ?? "upcoming";
@@ -463,16 +487,19 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
   const underdog = underdogFor(game);
   const awayIsFavorite = favorite === game.away.abbreviation;
   const total = picks.totals.find((pick) => pick.gameId === game.id);
-  const selection = sdSelections(picks).find((p) => p.gameId === game.id);
+  const sameGame = sdSelections(picks).filter((p) => p.gameId === game.id);
+  const selection = sameGame[0];
   const sdSelected = Boolean(selection);
   const udSelected = picks.underdog?.gameId === game.id;
   const sdTeam = selection?.team ?? favorite;
   const lockedControls: Array<{
+    sd?: boolean;
     label: string;
     selected: boolean;
     result: "win" | "loss" | "tie" | undefined;
   }> = [
     {
+      sd: true,
       label: `${sdTeam}·${sdLabel}`,
       selected: sdSelected,
       result: standingForTeam(game, sdTeam, "side"),
@@ -515,10 +542,11 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
             <LockIcon locked={lineLocked} />
           </PregameLineLock>
         ) : (
-          <span className="text-slate-300">
+          <span className="inline-grid size-5 place-items-center">
             <LockIcon locked={lineLocked} />
           </span>
         )}
+        <LineHistory game={game} />
         {locked && (
           <span className="whitespace-nowrap text-[10px] font-black uppercase text-amber-300">
             {status === "final" ? "Final" : game.score?.detail || "Live"}
@@ -532,19 +560,23 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
             {game.home.abbreviation} {game.score?.home ?? 0}
           </strong>
           <div className="grid w-full grid-cols-4 gap-0.5">
-            {lockedControls.map((pick) => (
-              <span
-                key={pick.label}
-                className={`truncate rounded-sm border px-0.5 py-1 text-[8px] font-black ${lockedControlClass(status, pick.selected, pick.result)}`}
-              >
-                <span className="inline-flex items-center gap-0.5">
-                  {pick.label}
-                  {status === "final" && !pick.selected && (
-                    <ResultMark result={pick.result} />
-                  )}
+            {lockedControls.map((pick) =>
+              sameGame.length === 2 && pick.sd ? (
+                <PairedSd key="paired" game={game} sameGame={sameGame} />
+              ) : (
+                <span
+                  key={pick.label}
+                  className={`truncate rounded-sm border px-0.5 py-1 text-[8px] font-black ${lockedControlClass(status, pick.selected, pick.result)}`}
+                >
+                  <span className="inline-flex items-center gap-0.5">
+                    {pick.label}
+                    {status === "final" && !pick.selected && (
+                      <ResultMark result={pick.result} />
+                    )}
+                  </span>
                 </span>
-              </span>
-            ))}
+              ),
+            )}
           </div>
         </>
       ) : (
@@ -556,11 +588,6 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
           )}
           <span className="max-w-full truncate whitespace-nowrap text-[9px] text-slate-400">
             {game.kickoff}
-            {game.lineDeadline && (
-              <span className="block text-[9px]">
-                {game.lineFrozen ? "Locked" : "Locks"} · {game.lineDeadline}
-              </span>
-            )}
             {game.location ? ` · ${game.location}` : ""}
           </span>
         </>
@@ -574,12 +601,14 @@ function CompactFinalInfo({ game, picks }: { game: Game; picks: Picks }) {
   const favorite = favoriteFor(game);
   const underdog = underdogFor(game);
   const total = picks.totals.find((pick) => pick.gameId === game.id);
-  const selection = sdSelections(picks).find((p) => p.gameId === game.id);
+  const sameGame = sdSelections(picks).filter((p) => p.gameId === game.id);
+  const selection = sameGame[0];
   const sdSelected = Boolean(selection);
   const udSelected = picks.underdog?.gameId === game.id;
   const sdTeam = selection?.team ?? favorite;
   const controls = [
     {
+      sd: true,
       label: `${sdTeam}·${sdLabel}`,
       selected: sdSelected,
       result: standingForTeam(game, sdTeam, "side"),
@@ -614,23 +643,28 @@ function CompactFinalInfo({ game, picks }: { game: Game; picks: Picks }) {
         <span className="text-slate-300">
           <LockIcon locked />
         </span>
+        <LineHistory game={game} />
         <strong className="truncate text-[10px] font-black uppercase text-amber-300">
           {game.away.abbreviation} {game.score?.away ?? 0},{" "}
           {game.home.abbreviation} {game.score?.home ?? 0} F
         </strong>
       </div>
       <div className="grid grid-cols-4 gap-0.5">
-        {controls.map((pick) => (
-          <span
-            key={pick.label}
-            className={`truncate rounded-sm border px-0.5 py-1 text-center text-[8px] font-black ${lockedControlClass("final", pick.selected, pick.result)}`}
-          >
-            <span className="inline-flex items-center gap-0.5">
-              {pick.label}
-              {!pick.selected && <ResultMark result={pick.result} />}
+        {controls.map((pick) =>
+          sameGame.length === 2 && pick.sd ? (
+            <PairedSd key="paired" game={game} sameGame={sameGame} />
+          ) : (
+            <span
+              key={pick.label}
+              className={`truncate rounded-sm border px-0.5 py-1 text-center text-[8px] font-black ${lockedControlClass("final", pick.selected, pick.result)}`}
+            >
+              <span className="inline-flex items-center gap-0.5">
+                {pick.label}
+                {!pick.selected && <ResultMark result={pick.result} />}
+              </span>
             </span>
-          </span>
-        ))}
+          ),
+        )}
       </div>
     </div>
   );
@@ -667,7 +701,8 @@ function GameRow({
   const favorite = favoriteFor(game);
   const underdog = underdogFor(game);
   const sdCount = useContext(SdCountContext);
-  const selection = sdSelections(picks).find((p) => p.gameId === game.id);
+  const sameGame = sdSelections(picks).filter((p) => p.gameId === game.id);
+  const selection = sameGame[0];
   const selectedSdTeam = selection?.team ?? favorite;
   const sdTeam = sdDisplayOverride ?? selectedSdTeam;
   const awayIsFavorite = favorite === game.away.abbreviation;
@@ -677,6 +712,8 @@ function GameRow({
     suddenDeathEliminated ||
     (!selection && sdSelections(picks).length >= sdCount),
   );
+  const faceSelected = sameGame.some((p) => p.team === sdTeam);
+  const atLimit = !faceSelected && sdSelections(picks).length >= sdCount;
   const sdTeamUsed = usedSuddenDeathTeams.includes(sdTeam);
   const udUnavailable = Boolean(
     picks.underdog && picks.underdog.gameId !== game.id,
@@ -722,14 +759,15 @@ function GameRow({
   }
 
   function toggleSdTeam(team: string) {
-    if (suddenDeathEliminated) return;
-    setPicks((current) => ({
-      ...current,
-      ...sdFields([
-        ...sdSelections(current).filter((p) => p.gameId !== game.id),
-        ...(selection?.team === team ? [] : [{ gameId: game.id, team }]),
-      ]),
-    }));
+    if (suddenDeathEliminated || sdTeamUsed) return;
+    setPicks((current) => {
+      const teams = sdSelections(current);
+      const rest = teams.filter((p) => p.team !== team);
+      if (rest.length !== teams.length)
+        return { ...current, ...sdFields(rest) };
+      if (teams.length >= sdCount) return current;
+      return { ...current, ...sdFields([...teams, { gameId: game.id, team }]) };
+    });
   }
 
   function switchDisplayedSdTeam() {
@@ -740,10 +778,13 @@ function GameRow({
     if (sdFlipTimer.current) clearTimeout(sdFlipTimer.current);
     sdSwapTimer.current = setTimeout(() => {
       setSdDisplayOverride(nextTeam);
-      setPicks((current) => ({
-        ...current,
-        ...sdFields(sdSelections(current).filter((p) => p.gameId !== game.id)),
-      }));
+      if (sdCount === 1)
+        setPicks((current) => ({
+          ...current,
+          ...sdFields(
+            sdSelections(current).filter((p) => p.gameId !== game.id),
+          ),
+        }));
     }, 210);
     sdFlipTimer.current = setTimeout(() => setSdFlipping(false), 420);
   }
@@ -774,16 +815,21 @@ function GameRow({
 
   const matchupLabel = `${game.away.abbreviation} at ${game.home.abbreviation}`;
   const matchupInfo = (info: React.ReactNode) => (
-    <MatchupPicksTrigger
-      gameId={Number(game.id)}
-      label={matchupLabel}
-      className="h-full min-w-0 text-inherit"
-    >
+    <div className="relative h-full min-w-0">
       {info}
-    </MatchupPicksTrigger>
+      {locked && (
+        <MatchupPicksTrigger
+          gameId={Number(game.id)}
+          label={matchupLabel}
+          className="absolute inset-0 size-full"
+        >
+          <span className="sr-only">Matchup picks</span>
+        </MatchupPicksTrigger>
+      )}
+    </div>
   );
   const finalInfo = (info: React.ReactNode) => (
-    <div className="grid h-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] items-stretch">
+    <div className="relative h-full min-w-0 pt-3.5">
       <button
         type="button"
         aria-label={
@@ -791,7 +837,7 @@ function GameRow({
         }
         aria-expanded={!finalCollapsed}
         onClick={() => setFinalCollapsed((current) => !current)}
-        className="grid min-h-9 place-items-center rounded text-inherit hover:bg-slate-500/15 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-500"
+        className="absolute -top-[7px] left-1/2 z-10 grid h-5 w-9 -translate-x-1/2 place-items-center rounded-b-md border border-slate-600 bg-slate-950 text-slate-200 shadow-md focus-visible:outline-2"
       >
         <svg
           aria-hidden="true"
@@ -828,6 +874,10 @@ function GameRow({
             </span>
             <span className={`relative z-10 ${selected ? "" : "opacity-45"}`}>
               {formatSpread(spreadFor(game, team))}
+              <Move
+                game={game}
+                side={team === game.away.abbreviation ? "away" : "home"}
+              />
             </span>
             {!selected && (
               <span className="absolute right-1 bottom-1 z-20">
@@ -919,7 +969,8 @@ function GameRow({
             disabled={Boolean((locked && !allowLockedEdits) || totalsAtLimit)}
             onClick={() => toggleTotal("over")}
           >
-            ▲ O {game.total}
+            O {game.total}
+            <Move game={game} side="over" />
           </SmallToggle>
           <SmallToggle
             className="order-3"
@@ -928,10 +979,11 @@ function GameRow({
             disabled={Boolean((locked && !allowLockedEdits) || totalsAtLimit)}
             onClick={() => toggleTotal("under")}
           >
-            ▼ U {game.total}
+            U {game.total}
+            <Move game={game} side="under" />
           </SmallToggle>
           <div
-            className={`relative flex min-h-9 overflow-visible rounded-md border transition-colors ${awayIsFavorite ? "order-1" : "order-4"} ${sdFlipping ? "sd-card-flip" : ""} ${sdUnavailable || sdTeamUsed ? "sd-disabled" : isTeamSelected(selection ?? null, game.id, sdTeam) ? selectedClass : idleClass}`}
+            className={`relative flex min-h-9 overflow-visible rounded-md border transition-colors ${awayIsFavorite ? "order-1" : "order-4"} ${sdFlipping ? "sd-card-flip" : ""} ${sdUnavailable || atLimit || sdTeamUsed ? "sd-disabled" : faceSelected ? selectedClass : idleClass}`}
           >
             <button
               type="button"
@@ -941,9 +993,12 @@ function GameRow({
                   ? `${sdLabel} unavailable`
                   : "Press and hold to show the other team"
               }
-              aria-pressed={isTeamSelected(selection ?? null, game.id, sdTeam)}
+              aria-pressed={faceSelected}
               aria-disabled={Boolean(
-                (locked && !allowLockedEdits) || sdUnavailable || sdTeamUsed,
+                (locked && !allowLockedEdits) ||
+                sdUnavailable ||
+                atLimit ||
+                sdTeamUsed,
               )}
               disabled={Boolean((locked && !allowLockedEdits) || sdUnavailable)}
               onPointerDown={startSdHold}
@@ -965,7 +1020,10 @@ function GameRow({
               }}
               className="relative min-h-9 flex-1 touch-manipulation select-none text-[11px] font-black disabled:cursor-not-allowed"
             >
-              {sdTeam} · {sdLabel}
+              {sdTeam} · {sdLabel}{" "}
+              {sameGame.length === 2 && (
+                <small className="text-[9px]">2/2</small>
+              )}
               {sdTeamUsed && (
                 <svg
                   aria-label="Previously used team"
@@ -1882,9 +1940,8 @@ export function PicksExperience({
                 2 && (
                 <p className="rounded border border-amber-800 px-2 py-1 text-xs text-amber-200">
                   {submittedPicks && sdSelections(submittedPicks).length === 1
-                    ? "One SD2 pick saved. Submit a second team from another game."
-                    : "SD2 requires two unused teams in different games."}{" "}
-                  Each loss or missing pick costs one strike.
+                    ? "SD2 · 1 pick remaining."
+                    : "SD2 · Pick 2 unused teams."}
                 </p>
               )}
             {games.map((game) => (
