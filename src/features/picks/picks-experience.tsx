@@ -380,7 +380,7 @@ function TeamToggle({
         aria-pressed={selected}
         disabled={disabled}
         onClick={onClick}
-        className={`relative flex aspect-square w-full flex-col items-center justify-center rounded-lg border text-xs font-black transition-[transform,box-shadow,background-color] disabled:cursor-not-allowed ${!selected && status === "upcoming" ? "disabled:opacity-35" : ""} ${tileStateClass}`}
+        className={`relative flex aspect-square min-h-[72px] w-full flex-col items-center justify-center rounded-lg border text-xs font-black transition-[transform,box-shadow,background-color] disabled:cursor-not-allowed ${!selected && status === "upcoming" ? "disabled:opacity-35" : ""} ${tileStateClass}`}
       >
         <span
           className={`relative z-10 grid place-items-center ${status === "final" && !selected ? "opacity-35" : ""}`}
@@ -478,7 +478,7 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
   const lineLocked = locked || Boolean(game.lineFrozen && !game.correctionOpen);
   const canManageLine = !locked && Boolean(game.lineUpdatedAt);
   const matchupLine = (
-    <strong className="mt-0.5 whitespace-nowrap text-[11px]">
+    <strong className="mt-0.5 whitespace-nowrap text-[11px] max-[375px]:text-[10px]">
       {game.away.abbreviation} {formatSpread(game.awaySpread)} @{" "}
       {game.home.abbreviation} · O/U {game.total}
     </strong>
@@ -531,7 +531,7 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
     <div
       className={`flex h-full min-w-0 flex-col items-center text-center ${locked ? "" : "justify-between py-0.5"}`}
     >
-      <div className="flex min-h-5 items-center gap-1">
+      <div className="flex min-h-5 max-w-full items-center gap-1">
         <span
           className={`${badgeColorClass(game.badge)} rounded px-1.5 py-0.5 text-[9px] font-black`}
         >
@@ -548,7 +548,7 @@ function GameInfo({ game, picks }: { game: Game; picks: Picks }) {
         )}
         <LineHistory game={game} />
         {locked && (
-          <span className="whitespace-nowrap text-[10px] font-black uppercase text-amber-300">
+          <span className="truncate text-[10px] font-black uppercase text-amber-300">
             {status === "final" ? "Final" : game.score?.detail || "Live"}
           </span>
         )}
@@ -890,7 +890,7 @@ function GameRow({
     };
     return (
       <article className="game-card game-card-final relative rounded-xl border p-1.5">
-        <div className="grid grid-cols-[72px_minmax(100px,1fr)_72px] items-center gap-0.5">
+        <div className="grid grid-cols-[72px_minmax(100px,1fr)_72px] max-[375px]:grid-cols-[min(16vw,60px)_minmax(0,1fr)_min(16vw,60px)] items-center gap-0.5">
           {compactTeam(game.away.abbreviation)}
           {finalInfo(<CompactFinalInfo game={game} picks={picks} />)}
           {compactTeam(game.home.abbreviation)}
@@ -903,7 +903,7 @@ function GameRow({
     <article
       className={`game-card relative rounded-xl border p-1.5 ${game.status === "live" ? "game-card-live" : ""} ${game.status === "final" ? "game-card-final" : ""}`}
     >
-      <div className="grid grid-cols-[72px_minmax(100px,1fr)_72px] items-center gap-0.5">
+      <div className="grid grid-cols-[72px_minmax(100px,1fr)_72px] max-[375px]:grid-cols-[min(16vw,60px)_minmax(0,1fr)_min(16vw,60px)] items-center gap-0.5">
         <TeamToggle
           game={game}
           team={game.away.abbreviation}
